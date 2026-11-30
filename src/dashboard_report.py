@@ -101,7 +101,7 @@ summary { font-size: var(--rds-fs-overline); color: var(--rds-text-secondary); c
 .chart { position: relative; }
 .chart .pt { cursor: pointer; }
 .chart .series:not(.marked) .mk { opacity: 0; }
-.chart .series:not(.lead) .ln { opacity: 0.9; }
+.chart:not(.focusing) .series:not(.lead) .ln { opacity: 0.9; }
 .chart.focusing .ln { opacity: 0.15; }
 .chart.focusing .mk { opacity: 0; }
 .chart.focusing .series.focus .ln { opacity: 1; stroke-width: 3.2; }
@@ -777,6 +777,7 @@ def render_report(
     coverage_message: Optional[str] = None,
     excluded: Sequence[str] = (),
     configured_count: Optional[int] = None,
+    empty_orgs: Sequence[str] = (),
 ) -> str:
     """Render the dashboard cards as one HTML document that opens offline.
 
@@ -790,6 +791,7 @@ def render_report(
             region was unavailable. Combined figures are then shown, and each card that
             combines organisations says how many of configured_count it covers.
         configured_count: How many organisations are configured. Required with excluded.
+        empty_orgs: Organisations that loaded today with no findings, named after the organisation list.
     """
     labels = {org: label for card in cards for org, label in (card.get("org_labels") or {}).items()}
     ids = _org_ids(cards)
@@ -840,6 +842,7 @@ def render_report(
         f'<p class="sub">Generated {escape(_when(generated_at))} &middot; {escape(counted)}</p>',
         f'<p class="sub">Organisations: {escape(", ".join("(no organisation)" if o == "None" else o for o in orgs))}. '
         f"Data date: {escape(_data_dates(cards))}.</p>",
+        *([f'<p class="sub">Loaded with no findings: {escape(", ".join(empty_orgs))}.</p>'] if empty_orgs else []),
         coverage,
         kev_line,
     ]

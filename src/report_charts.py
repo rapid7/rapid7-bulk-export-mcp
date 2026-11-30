@@ -275,23 +275,25 @@ def dot_plot(
     def x_at(v: float) -> float:
         return (left + right) / 2 if high == low else left + (right - left) * (v - low) / span
 
-    parts = [_SVG_OPEN.format(w=1000, h=160, f=_FONT)]
-    parts.append(f'<line x1="{left}" y1="{axis_y}" x2="{right}" y2="{axis_y}" stroke="{_AXIS}" stroke-width="0.7"/>')
     leads = set(leads) if leads is not None else _largest({label: {"v": v} for label, v in values}, _LEADS)
     # Coloured dots take the bottom lanes and draw last, so a pile of equal scores never
     # hides them. A dot too close to one already placed moves up a lane.
     order = sorted(values, key=lambda item: (item[0] not in leads, item[1], item[0]))
     lanes: List[List[float]] = []
-    placed: Dict[str, float] = {}
+    lane_of: Dict[str, int] = {}
     for label, v in order:
         x = x_at(v)
         lane = next((i for i, xs in enumerate(lanes) if all(abs(x - other) >= _DOT_GAP for other in xs)), None)
         if lane is None:
-            lane = min(len(lanes), _DOT_LANES - 1)
-            if lane == len(lanes):
-                lanes.append([])
+            lane = len(lanes)
+            lanes.append([])
         lanes[lane].append(x)
-        placed[label] = dot_y - lane * _DOT_GAP
+        lane_of[label] = lane
+    pad = max(0, len(lanes) - _DOT_LANES) * _DOT_GAP
+    axis_y += pad
+    placed = {label: dot_y + pad - lane * _DOT_GAP for label, lane in lane_of.items()}
+    parts = [_SVG_OPEN.format(w=1000, h=160 + pad, f=_FONT)]
+    parts.append(f'<line x1="{left}" y1="{axis_y}" x2="{right}" y2="{axis_y}" stroke="{_AXIS}" stroke-width="0.7"/>')
     for label, v in sorted(values, key=lambda item: (item[0] in leads, item[1], item[0])):
         lead = label in leads
         colour = colours.get(label, _FALLBACK) if lead else _MUTED_DOT

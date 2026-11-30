@@ -597,3 +597,11 @@ def test_a_legend_selection_hides_the_other_series(cards):
 
     assert ".chart.filtering g.series:not(.focus) { display: none; }" in html
     assert 'chart.classList.toggle("filtering", picked(chart).size > 0);' in html
+
+
+def test_the_grey_line_rule_stands_down_while_a_series_is_focused(cards):
+    html = _html(cards)
+
+    assert ".chart:not(.focusing) .series:not(.lead) .ln { opacity: 0.9; }" in html
+    assert "\n.chart .series:not(.lead) .ln" not in html
+    assert ".chart.focusing .ln { opacity: 0.15; }" in html

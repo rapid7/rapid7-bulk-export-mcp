@@ -321,8 +321,9 @@ def run_download_and_load(ctx: OrchestratorContext, export_id: str, export_type:
             warnings_section = "\nValidation Warnings:\n" + "\n".join(f"  {w}" for w in validation_warnings) + "\n"
 
         loaded_for = f" for org '{org_label}'" if org_label else ""
+        no_rows = ", but with 0 rows" if row_count == 0 else ""
         message = (
-            f"✓ {export_type.capitalize()} data loaded successfully{loaded_for}.\n\n"
+            f"✓ {export_type.capitalize()} data loaded successfully{loaded_for}{no_rows}.\n\n"
             f"Export ID: {export_id}\n"
             f"Files processed: {len(parquet_urls)}\n"
             f"{row_info}\n"
