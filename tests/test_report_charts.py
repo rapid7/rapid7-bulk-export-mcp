@@ -280,7 +280,7 @@ def test_equal_scores_stack_and_keep_the_coloured_dots_visible():
     svg = dot_plot(rows, "mean_risk", "orgId", COLOURS, _fmt)
 
     heights = sorted({int(y) for y in re.findall(r'<circle cx="960.00" cy="(\d+)"', svg)})
-    assert len(heights) == 5, "six equal scores spread over the five lanes"
+    assert len(heights) == 6, "six equal scores each take a lane of their own"
     last_three = re.findall(r'data-colour="([^"]+)"', svg)[-3:]
     assert _MUTED_TIP not in last_three, "the coloured dots are drawn last, on top"
 
@@ -309,3 +309,18 @@ def test_a_line_chart_carries_what_the_script_needs_to_rescale_it():
     assert 'data-top="2000000" data-y0="20" data-y1="230" data-counts="1"' in svg
     assert 'data-y="1234567"' in svg, "raw values keep full precision"
     assert svg.count('class="ytick"') == 5
+
+
+def test_tied_scores_never_share_a_position_and_each_dot_names_its_org():
+    rows = [{"orgId": f"ORG-{i}", "mean_risk": 100} for i in range(8)]
+    rows += [{"orgId": f"ORG-LOW-{i}", "mean_risk": 1 + i * 300} for i in range(4)]
+
+    svg = dot_plot(rows, "mean_risk", "orgId", COLOURS, _fmt)
+
+    dots = re.findall(r'<g class="series[^"]*" data-series="([^"]+)"[^>]*><circle cx="([\d.]+)" cy="(\d+)"', svg)
+    assert len(dots) == 12
+    assert len({(x, y) for _, x, y in dots}) == 12
+    assert {name for name, _, _ in dots} == {r["orgId"] for r in rows}
+    assert all(f"<title>{name}: " in svg for name, _, _ in dots)
+    height = int(re.search(r'viewBox="0 0 1000 (\d+)"', svg).group(1))
+    assert all(int(y) >= 0 and int(y) < height for _, _, y in dots)

@@ -1329,6 +1329,7 @@ def generate_rapid7_dashboard_report() -> str:
         # Inside the lock: a load records itself in the tracker after it releases the lock,
         # so a load seen here as complete finished before the cards were read.
         configured, _loaded_today, warnings, gaps = _coverage_warnings(orgs_in_data)
+        empty_orgs = _loaded_empty(configured)
     except ValueError as e:
         return f"✗ {redact_secret(str(e))}"
     except Exception as e:
@@ -1351,6 +1352,7 @@ def generate_rapid7_dashboard_report() -> str:
         coverage_message=" ".join(warnings) or None,
         excluded=_gap_lines(gaps) if not warnings else (),
         configured_count=len(configured),
+        empty_orgs=empty_orgs,
     )
     path = _DATA_DIR / "reports" / f"multi-org-report-{generated.strftime('%Y%m%dT%H%M%S%fZ')}.html"
     try:
@@ -1962,6 +1964,20 @@ def _coverage_warnings(orgs_in_data: int) -> tuple:
     return configured, loaded_today, warnings, gaps
 
 
+def _loaded_empty(configured: list) -> list:
+    """Configured organizations whose export for today loaded with zero rows."""
+    if not configured:
+        return []
+    tracker = _tracker()
+    try:
+        exports = {
+            label: tracker.get_today_export(export_type="vulnerability", org_label=label) for label in configured
+        }
+        return sorted(label for label, export in exports.items() if export is not None and export.get("row_count") == 0)
+    finally:
+        tracker.close()
+
+
 def _gap_line(label: str, info: dict) -> str:
     if not info:
         return f"{label}: not loaded today."
@@ -2034,6 +2050,9 @@ def get_rapid7_org_coverage() -> str:
         return result
 
     result += f"\nConfigured organizations: {len(configured)}\nLoaded today: {len(loaded_today)}\n"
+    empty_orgs = _loaded_empty(configured)
+    if empty_orgs:
+        result += f"Loaded with no findings: {', '.join(empty_orgs)}.\n"
 
     if warnings:
         result += "\n⚠️  Do not present these as portfolio totals yet.\n"
