@@ -72,6 +72,10 @@ def test_coverage_is_unchanged_when_every_org_has_findings(platform):
         "  ORG-EU: 1 findings across 1 assets\n\n"
         "Configured organizations: 3\nLoaded today: 3\n\n"
         "Counts match. Portfolio totals cover every configured organization.\n"
+        "\nRisk score available for 0 of 3 organisations.\n"
+        "  - japan: not enabled for this organisation\n"
+        "  - us: not enabled for this organisation\n"
+        "  - europe: not enabled for this organisation\n"
     )
 
 
