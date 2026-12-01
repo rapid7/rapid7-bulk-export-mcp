@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .report_charts import dot_plot, line_chart
+from .risk_score_coverage import COMPARE_WARNING
 
 _ASSETS = Path(__file__).parent / "assets"
 
@@ -319,6 +320,8 @@ _LABELS = {
     "total_known_exploit_findings": "Total CISA KEV findings (known exploits stand in)",
     "total_kev_findings": "Total CISA KEV findings",
     "kev_per_assessed_asset": "CISA KEV per assessed asset",
+    "org_risk_score": "Risk score (0 to 1000)",
+    "score_status": "Status",
 }
 
 
@@ -351,7 +354,7 @@ def _decimal_text(value: Any) -> str:
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
-_WHOLE_NUMBERS = {"risk_score", "mean_risk", "median_risk", "max_risk", "median_of_org_means"}
+_WHOLE_NUMBERS = {"risk_score", "mean_risk", "median_risk", "max_risk", "median_of_org_means", "org_risk_score"}
 """Risk scores shown as whole numbers, as the prototype shows them."""
 
 
@@ -624,6 +627,48 @@ def _risk_distribution(
     return [chart, _by_organisation(_table(rows, colours), open_=False)]
 
 
+SCORE_DOMAIN = (0, 1000)
+"""The stored organisation risk score's fixed range, so every report draws it on the same axis."""
+
+
+def _org_name(org: Any) -> Any:
+    """Findings with no org ID still name a reader can see, as the header does."""
+    return "(no organisation)" if org is None or org == "" else org
+
+
+def _score_distribution(
+    card: Dict[str, Any], rows: List[Dict[str, Any]], colours: Dict[str, str], coverage_complete: bool
+) -> List[str]:
+    """Stored scores on the fixed 0 to 1000 axis, and every organisation without a current score named."""
+    scored, total = len(rows), len(card["orgs"])
+    missing = card.get("risk_score_missing", [])
+    combined = coverage_complete and scored == total and scored >= 2
+    median_rows = card["results"].get("portfolio_median") or []
+    median = median_rows[0].get("median_risk_score") if median_rows and combined else None
+    whole = lambda v: _number_text(_whole(v))  # noqa: E731
+    plot = dot_plot(
+        rows,
+        "org_risk_score",
+        "orgId",
+        colours,
+        whole,
+        median=median,
+        mark_highest=combined,
+        leads=_leads(colours),
+        domain=SCORE_DOMAIN,
+    )
+    notes = [f'<p class="inlinenote">Risk score available for {scored} of {total} organisations.</p>']
+    if 0 < scored < total:
+        notes.append(f'<p class="inlinenote">{escape(COMPARE_WARNING)}</p>')
+    notes += [f'<p class="inlinenote">{_text(_org_name(m["orgId"]))}: {escape(m["reason"])}.</p>' for m in missing]
+    table = [{"orgId": r["orgId"], "org_risk_score": r["org_risk_score"], "score_status": ""} for r in rows]
+    table += [
+        {"orgId": m["orgId"], "org_risk_score": None, "score_status": m["status"].replace("_", " ")} for m in missing
+    ]
+    chart = f'<div class="chart">{plot}</div>' if plot else '<p class="hint">No rows.</p>'
+    return [chart, *notes, _by_organisation(_table(table, colours), open_=False)]
+
+
 _DRAWN_ON = {("org_risk_distribution", "portfolio_median"): ("org_risk_distribution", "by_org")}
 """Combined results drawn onto another result's chart, rather than shown on their own."""
 
@@ -644,7 +689,9 @@ def _card_body(card: Dict[str, Any], coverage_complete: bool, colours: Dict[str,
             continue
         if key in _DRAWN_ON:
             continue
-        if key == ("org_risk_distribution", "by_org"):
+        if key == ("org_risk_distribution", "by_org") and card.get("risk_score_mode"):
+            parts += _score_distribution(card, rows, colours, coverage_complete)
+        elif key == ("org_risk_distribution", "by_org"):
             median_rows = results.get("portfolio_median") or []
             usable = coverage_complete or "portfolio_median" in per_org
             median = median_rows[0].get("median_of_org_means") if median_rows and usable else None
@@ -702,17 +749,24 @@ def _lead_colours(cards: List[Dict[str, Any]], ids: List[str], names: Dict[str, 
     """The three highest-risk organisations take the lead colours for the whole report.
 
     As in the UX prototype, the same three are coloured in every chart, legend, and table,
-    and every other organisation is muted. With no risk score, the first three by ID lead.
+    and every other organisation is muted. With no risk score, the first three by ID lead,
+    except in score mode, where only organisations with a stored score lead.
     """
+    score_mode = any(card.get("risk_score_mode") for card in cards)
+    keys = ("org_risk_score", "risk_score") if score_mode else ("mean_risk",)
     risk: Dict[str, float] = {}
     for card in cards:
+        if score_mode and not card.get("risk_score_mode"):
+            continue
         for rows in card["results"].values():
             for row in rows:
-                score = row.get("mean_risk")
-                if row.get("orgId") is not None and _is_number(score) and math.isfinite(float(score)):
-                    risk.setdefault(str(row["orgId"]), float(score))
+                for key in keys:
+                    score = row.get(key)
+                    if row.get("orgId") is not None and _is_number(score) and math.isfinite(float(score)):
+                        risk.setdefault(str(row["orgId"]), float(score))
     ranked = sorted(ids, key=lambda org: (-risk.get(org, float("-inf")), org))
-    return {names[org]: LEAD_COLOURS[i] if i < len(LEAD_COLOURS) else MUTED_COLOUR for i, org in enumerate(ranked)}
+    leading = min(len(LEAD_COLOURS), len(risk)) if score_mode else len(LEAD_COLOURS)
+    return {names[org]: LEAD_COLOURS[i] if i < leading else MUTED_COLOUR for i, org in enumerate(ranked)}
 
 
 def _leads(colours: Dict[str, str]) -> List[str]:
@@ -757,6 +811,8 @@ def _with_labels(card: Dict[str, Any], names: Dict[str, str]) -> Dict[str, Any]:
         query: [{k: (name(v) if k == "orgId" else v) for k, v in row.items()} for row in rows]
         for query, rows in card["results"].items()
     }
+    if "risk_score_missing" in card:
+        shown["risk_score_missing"] = [{**m, "orgId": name(m["orgId"])} for m in card["risk_score_missing"]]
     return shown
 
 
