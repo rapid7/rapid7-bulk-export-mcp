@@ -57,3 +57,18 @@ def _no_real_default_orgs_file(monkeypatch, tmp_path_factory):
 
     missing = tmp_path_factory.mktemp("no-default-orgs") / "orgs.json"
     monkeypatch.setattr(config, "default_orgs_file", lambda: missing)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_risk_score_fetch(monkeypatch):
+    """The default wiring fetches each org's risk score after its load. Stub it so no test sends a key out.
+
+    A test that needs another result patches ``risk_score.fetch_org_risk_score`` itself.
+    """
+    from src import risk_score
+
+    monkeypatch.setattr(
+        risk_score,
+        "fetch_org_risk_score",
+        lambda config, **kwargs: risk_score.RiskScoreResult(risk_score.NOT_ENABLED, None),
+    )
