@@ -63,6 +63,8 @@ from .export_manager import (
     poll_until_complete as _poll_until_complete,
 )
 from .export_tracker import ExportTracker
+from .risk_score import UNAVAILABLE as _RISK_SCORE_UNAVAILABLE
+from .risk_score import RiskScoreResult
 
 # Local load-phase values written to the tracker's `status` column. These
 # describe THIS process's download+load progress, distinct from the Rapid7
@@ -135,6 +137,8 @@ class OrchestratorContext:
         refresh_kev: Bring the stored CISA KEV catalogue up to date, given the database
             path and a write lock. Runs only after an org-scoped vulnerability load. None
             turns it off.
+        fetch_risk_score: Fetch one org's risk score, given that org's configuration. Runs
+            only after an org-scoped vulnerability load. None turns it off.
     """
 
     data_dir: Path
@@ -152,6 +156,7 @@ class OrchestratorContext:
     in_progress_retry_secs: float = _IN_PROGRESS_RETRY_SECS
     config_for_org: Optional[Callable[[str], dict]] = None
     refresh_kev: Optional[Callable[..., str]] = None
+    fetch_risk_score: Optional[Callable[[dict], RiskScoreResult]] = None
 
     def tracker(self) -> ExportTracker:
         """Open a tracker handle on the standard tracking database."""
@@ -350,6 +355,9 @@ def run_download_and_load(ctx: OrchestratorContext, export_id: str, export_type:
                 tracker.set_phase(
                     export_id, PHASE_COMPLETE, phase_detail=None, message=f"{message}\n{kev_note}", row_count=row_count
                 )
+            # An export with no rows names no org, so its score cannot be attributed to one.
+            if row_count > 0:
+                _record_risk_score(ctx, org_label, config)
 
     except Exception as e:
         error_text = f"{e}\n{traceback.format_exc()}"
@@ -384,6 +392,39 @@ def _refresh_kev(ctx: OrchestratorContext) -> str:
             f"⚠️  CISA KEV catalogue not refreshed: {reason} The report keeps its stand-ins for KEV "
             "until a refresh succeeds.\n"
         )
+
+
+def _record_risk_score(ctx: OrchestratorContext, org_label: str, config: dict) -> None:
+    """Fetch and store one org's risk score after its load. Never raises, so it cannot fail the load.
+
+    The score is keyed on the org ID the load paired with this label, so it joins the rows the
+    report names. A label paired with no ID or several cannot say whose score it is, so nothing
+    is stored. Logs carry only the exception type, because a message can carry a key.
+    """
+    if ctx.fetch_risk_score is None:
+        return
+    log = logging.getLogger(__name__)
+    try:
+        result = ctx.fetch_risk_score(config)
+    except Exception as e:
+        log.warning("Organisation risk score fetch failed for org '%s' (%s)", org_label, type(e).__name__)
+        result = RiskScoreResult(_RISK_SCORE_UNAVAILABLE, None)
+    try:
+        with ctx.db_lock:
+            db = ctx.get_db()
+            if db is None:
+                return
+            org_ids = [org_id for org_id, label in db.get_org_labels().items() if label == org_label]
+            if len(org_ids) != 1:
+                log.warning(
+                    "Organisation risk score not stored for org '%s': its label names %d org IDs, not 1",
+                    org_label,
+                    len(org_ids),
+                )
+                return
+            db.record_org_risk_score(org_ids[0], result)
+    except Exception as e:
+        log.warning("Organisation risk score not stored for org '%s' (%s)", org_label, type(e).__name__)
 
 
 def create_remediation_chunk_waiting(ctx: OrchestratorContext, config: dict, chunk_start: str, chunk_end: str) -> str:
