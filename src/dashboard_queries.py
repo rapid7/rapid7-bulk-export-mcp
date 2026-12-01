@@ -12,10 +12,11 @@ apply throughout:
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import date, datetime, timezone, tzinfo
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .duckdb_loader import VulnerabilityDatabase
+from .risk_score_coverage import NOT_RECORDED, REASONS, VULNERABILITIES_TABLE, build_risk_score_coverage
 
 
 @dataclass(frozen=True)
@@ -300,6 +301,88 @@ ORG_COMPARISON = Card(
     ),
 )
 
+_CURRENT_SCORES = """current_scores AS (
+              SELECT s.org_id, s.risk_score
+              FROM _org_risk_score s
+              JOIN _org_labels l ON l.org_id = s.org_id
+              JOIN _org_load_metadata m ON m.org_id = s.org_id AND m.table_name = 'vulnerabilities'
+              WHERE s.status = 'ok' AND s.risk_score BETWEEN 0 AND 1000
+                AND s.fetched_at >= $loaded_at
+            )"""
+"""Stored scores that are current by risk_score_coverage.is_current_risk_score, for labelled orgs. It reads only
+the small score tables. Each query joins it to the loaded orgs, and run_card limits the mode check to them."""
+
+_LOADED_AT = "$loaded_at"
+_UTC_LOADED_AT = "CASE WHEN m.in_utc THEN m.loaded_at ELSE timezone('UTC', CAST(m.loaded_at AS TIMESTAMPTZ)) END"
+_LEGACY_LOADED_AT = "timezone('UTC', CAST(m.loaded_at AS TIMESTAMPTZ))"
+"""A stamp written before UTC stamping is local time, converted with this machine's zone as the loader does."""
+
+_SCORE_DEFINITION = (
+    "The platform's organisation risk score, from 0 to 1000. It covers the organisation of the key that "
+    "loaded the data, and it was fetched when the data was loaded. Only organisations with a "
+    "current score are plotted. The portfolio median is the median of those scores, so each "
+    "organisation counts once."
+)
+
+ORG_RISK_DISTRIBUTION_SCORES = Card(
+    title=ORG_RISK_DISTRIBUTION.title,
+    description=(
+        "One mark per organisation on a shared 0 to 1000 scale, with the median highlighted. "
+        "Hover or click an organisation to see its name and risk score."
+    ),
+    definition=_SCORE_DEFINITION,
+    per_org=("by_org",),
+    queries=(
+        (
+            "by_org",
+            f"""
+            WITH {_CURRENT_SCORES}
+            SELECT v."orgId", s.risk_score AS org_risk_score, 'ok' AS score_status
+            FROM (SELECT DISTINCT "orgId" FROM vulnerabilities) v
+            JOIN current_scores s ON s.org_id = CAST(v."orgId" AS VARCHAR)
+            ORDER BY org_risk_score DESC, v."orgId"
+            """,  # nosec B608: fixed module constants, no input
+        ),
+        (
+            "portfolio_median",
+            f"""
+            WITH {_CURRENT_SCORES}, loaded AS (SELECT DISTINCT "orgId" FROM vulnerabilities)
+            SELECT MEDIAN(CAST(s.risk_score AS DOUBLE)) AS median_risk_score,
+              COUNT(s.org_id) AS scored, COUNT(*) AS total
+            FROM loaded v LEFT JOIN current_scores s ON s.org_id = CAST(v."orgId" AS VARCHAR)
+            """,  # nosec B608: fixed module constants, no input
+        ),
+    ),
+)
+
+_ASSET_MEAN_RISK = """risk AS (
+              SELECT "orgId", COUNT(*) AS assets, ROUND(AVG("riskScore"), 1) AS risk_score
+              FROM assets GROUP BY "orgId"
+            )"""
+_STORED_RISK = f"""{_CURRENT_SCORES}, risk AS (
+              SELECT o."orgId", a.assets, s.risk_score
+              FROM (SELECT DISTINCT "orgId" FROM assets UNION SELECT DISTINCT "orgId" FROM vulnerabilities) o
+              LEFT JOIN (SELECT "orgId", COUNT(*) AS assets FROM assets GROUP BY "orgId") a
+                ON a."orgId" IS NOT DISTINCT FROM o."orgId"
+              LEFT JOIN current_scores s
+                ON s.org_id = CAST(o."orgId" AS VARCHAR) AND s.org_id IN (SELECT UNNEST($scored_orgs))
+            )"""  # nosec B608: fixed module constants, no input
+
+ORG_COMPARISON_SCORES = Card(
+    title=ORG_COMPARISON.title,
+    description=ORG_COMPARISON.description,
+    definition=(
+        "Risk score is the platform's organisation risk score from 0 to 1000, fetched when the data was "
+        "loaded. An organisation without a current score sorts last."
+        + ORG_COMPARISON.definition.split("organisation risk score.", 1)[1]
+    ),
+    per_org=ORG_COMPARISON.per_org,
+    queries=tuple((name, sql.replace(_ASSET_MEAN_RISK, _STORED_RISK)) for name, sql in ORG_COMPARISON.queries),
+)
+
+_SCORE_CARDS = {"org_risk_distribution": ORG_RISK_DISTRIBUTION_SCORES, "org_comparison": ORG_COMPARISON_SCORES}
+"""Cards that show the stored organisation risk score, in place of the asset mean, in score mode."""
+
 CARDS: Dict[str, Card] = {
     "portfolio_summary": PORTFOLIO_SUMMARY,
     "org_risk_distribution": ORG_RISK_DISTRIBUTION,
@@ -396,19 +479,27 @@ def run_card(db: VulnerabilityDatabase, card: str, as_of: Optional[datetime] = N
     if not kev_usable:
         kev = None
     spec = CARDS[card]
-    age_params = {"org_ids": list(as_of_by_org), "org_as_of": list(as_of_by_org.values())}
+    loaded_at = _score_loaded_at(db) if card in _SCORE_CARDS else None
+    loaded = {str(org) for org in orgs if org is not None}
+    scored = _current_score_orgs(db, loaded_at) & loaded if loaded_at is not None else set()
+    if scored:
+        spec = _SCORE_CARDS[card]
+    params = {"org_ids": list(as_of_by_org), "org_as_of": list(as_of_by_org.values()), "scored_orgs": sorted(scored)}
     results: Dict[str, List[Dict[str, Any]]] = {}
     for name, sql in spec.queries:
         if not exceptions_loaded and "vulnerability_exceptions" in sql:
             sql = _with_empty_exceptions(sql)
         if not kev_usable and KEV_MATCH in sql:
             sql = sql.replace(KEV_MATCH, _NO_KEV_MATCH)
-        rows = db.query(sql, age_params if "$org_ids" in sql else None)
+        if scored:
+            sql = sql.replace(_LOADED_AT, loaded_at)
+        used = {name: value for name, value in params.items() if f"${name}" in sql}
+        rows = db.query(sql, used or None)
         if kev is None:
             rows = [{k: (None if k in KEV_COLUMNS else v) for k, v in row.items()} for row in rows]
         results[name] = rows
 
-    return {
+    shown = {
         "card": card,
         "title": spec.title,
         "description": spec.description,
@@ -422,6 +513,54 @@ def run_card(db: VulnerabilityDatabase, card: str, as_of: Optional[datetime] = N
         "kev_unavailable": kev_unavailable,
         "results": results,
     }
+    if scored:
+        shown["risk_score_mode"] = True
+        shown["risk_score_missing"] = _missing_scores(db, orgs, scored)
+    return shown
+
+
+_SCORE_TABLES = ("_org_risk_score", "_org_labels", "_org_load_metadata")
+
+
+def _score_loaded_at(db: VulnerabilityDatabase) -> Optional[str]:
+    """The SQL for each org's vulnerability load time in UTC, or None when a score table is missing."""
+    columns = db.query(
+        "SELECT table_name, column_name FROM information_schema.columns WHERE table_name IN ($a, $b, $c)",
+        dict(zip("abc", _SCORE_TABLES)),
+    )
+    if {row["table_name"] for row in columns} != set(_SCORE_TABLES):
+        return None
+    stamped = {"table_name": "_org_load_metadata", "column_name": "in_utc"} in columns
+    return _UTC_LOADED_AT if stamped else _LEGACY_LOADED_AT
+
+
+def _current_score_orgs(db: VulnerabilityDatabase, loaded_at: str) -> Set[str]:
+    sql = f"WITH {_CURRENT_SCORES} SELECT org_id FROM current_scores"  # nosec B608: fixed module constants
+    sql = sql.replace(_LOADED_AT, loaded_at)
+    return {row["org_id"] for row in db.query(sql)}
+
+
+def _loaded_today(stamp: datetime, today: Optional[date] = None, zone: Optional[tzinfo] = None) -> bool:
+    """Local-date match, as the export tracker counts. Known limit: a hosted job and the server in other zones."""
+    return stamp.replace(tzinfo=timezone.utc).astimezone(zone).date() == (today if today is not None else date.today())
+
+
+def _missing_scores(db: VulnerabilityDatabase, orgs: List[Any], scored: Set[str]) -> List[Dict[str, Any]]:
+    """Each loaded org without a current score, with its status and reason as the coverage tool words them."""
+    missing = [org for org in orgs if org is None or str(org) not in scored]
+    labels = db.get_org_labels()
+    loaded_at = db.get_org_load_metadata(VULNERABILITIES_TABLE)
+    shown = [labels.get(str(org), str(org)) for org in missing]
+    loaded_today = [
+        label for org, label in zip(missing, shown) if (when := loaded_at.get(str(org))) and _loaded_today(when)
+    ]
+    coverage = build_risk_score_coverage(
+        shown, loaded_today, labels, db.get_org_risk_scores(), loaded_at, loaded_empty=()
+    )
+    return [
+        {"orgId": org, "status": entry.status, "reason": entry.reason or REASONS[NOT_RECORDED]}
+        for org, entry in zip(missing, coverage.entries)
+    ]
 
 
 def _org_data_dates(db: VulnerabilityDatabase, orgs: List[str], as_of: Optional[datetime]) -> Dict[str, datetime]:
