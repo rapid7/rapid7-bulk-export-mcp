@@ -24,7 +24,7 @@ from fastmcp import FastMCP
 from fastmcp.server.auth import restrict_tag
 from mcp.types import ToolAnnotations
 
-from . import kev_catalogue, orchestrator, orgs_cli, setup_launcher
+from . import kev_catalogue, orchestrator, orgs_cli, risk_score, setup_launcher
 from .artifact_store import download_artifact, storage_configured
 from .auth import ENV_AUDIENCE, ENV_ISSUER, ENV_JWKS_URI, build_auth
 from .config import (
@@ -261,6 +261,7 @@ def _orchestrator_context() -> orchestrator.OrchestratorContext:
         in_progress_retry_secs=_IN_PROGRESS_RETRY_SECS,
         config_for_org=lambda org_label: _config_for_org(org_label),
         refresh_kev=lambda db_path, write_lock: kev_catalogue.refresh_catalogue(db_path, write_lock=write_lock),
+        fetch_risk_score=lambda config: risk_score.fetch_org_risk_score(config),
     )
 
 
