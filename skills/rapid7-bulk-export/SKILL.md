@@ -145,9 +145,10 @@ Never in the export, in any mode:
   name the catalogue's version: use those card figures. When a card's KEV figures are
   null, or for any question outside the cards, warn that KEV is not available, and never
   derive it from `hasExploits`.
-- **A 0 to 1000 organization risk score.** `assets.riskScore` is per asset, on a
-  different scale, and `vulnerabilities.riskScore` is content level and the same for
-  every organization.
+- **The 0 to 1000 organisation risk score, as a column.** No export table carries it.
+  `assets.riskScore` is per asset, on a different scale, and `vulnerabilities.riskScore`
+  is content level and the same for every organization. In multi-org mode the server
+  fetches the score itself: see "Organisation risk score" below.
 - **Trends, deltas and history.** Each export is one snapshot of what is open now, so
   there is no earlier value to compare with, and a finding remediated before the export
   has no row at all.
@@ -159,6 +160,65 @@ Not available per organization in multi-org mode:
 - **Remediated counts, MTTR (mean time to remediate) and close rates.** The remediation
   export cannot be scoped to one organization. In a single-organization setup the
   `vulnerability_remediation` table does supply these, so answer from it as usual.
+
+## Organisation risk score
+
+In multi-org mode the server fetches each organisation's own 0 to 1000 risk score right
+after that organisation's vulnerability data loads, and stores it in the data database.
+It does this only in multi-org mode, never in single-organisation mode. The score is the
+platform's organisation risk score. It is not in the export tables. It needs three things:
+
+- A service that supports it. Otherwise the reason is "this region's service does not
+  offer it yet".
+- A key that may read it. An Organization API key always can. A User key can only if the
+  user is a platform administrator. Any other User key is refused, and shows as
+  "refused: check the key and the region". Use an Organization API key to be safe.
+- The `org-risk-score` feature. The service owners must enable it for each organisation.
+
+A score is current only if it was fetched at or after that organisation's data was loaded.
+
+In the report, when at least one organisation has a current score, the risk distribution
+card plots the stored scores on a fixed 0 to 1000 axis. It does not plot an organisation
+without a current score, and it lists that organisation with its reason. The median and the
+"highest" label appear only when every organisation has a current score. Until then the
+card says not to compare scores across organisations. The comparison
+table shows the stored score and sorts an organisation without one last. The mean asset
+risk score is a stand-in, used only when no organisation has a current score.
+
+`get_rapid7_org_coverage()` prints "Risk score available for N of M organisations." for
+the configured organisations. When the report shows stored scores, its risk distribution
+card prints the same line for the loaded organisations. Each organisation shows its score
+or one of these reasons:
+
+- "no score yet": the service has no score for the organisation yet.
+- "not enabled for this organisation": the feature is off for it.
+- "refused: check the key and the region": the key cannot read the score.
+- "service unavailable, try again later"
+- "this region's service does not offer it yet"
+- "the service sent a value that could not be used": the answer had no score, or a value
+  that is not a whole number from 0 to 1000.
+- "not fetched yet, check again in a moment": the data loaded, and the fetch has not
+  finished yet.
+- "no data loaded today, so no score was fetched"
+- "no score recorded for this label, see the server log"
+- "the stored score is older than the loaded data, reload this organisation's data to
+  fetch it again"
+- "loaded with no findings, so no score was fetched"
+
+When the user asks about an organisation's risk score:
+
+1. Never compute or estimate an organisation risk score from asset scores, and never
+   derive it from `assets.riskScore`.
+2. Always call `get_rapid7_org_coverage()` first. Quote its "N of M" line and each reason.
+3. If an organisation shows "refused: check the key and the region", say the service
+   refused this key. Advise an Organization API key for that organisation, and check that
+   its region is correct.
+4. If an organisation shows "not enabled for this organisation", say the service owners
+   must enable the feature for that organisation.
+5. Never compare scores across organisations until every organisation has one.
+
+In a single-organisation setup the server does not fetch the score. Say it is not
+available, and do not offer a substitute.
 
 ## Workflow - INTELLIGENT DATA LOADING
 

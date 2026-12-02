@@ -10,6 +10,8 @@ takes about one minute per organization.
 - Get one **Organization API key** for each organization. A Platform Admin creates it in
   the Insight Platform, under Administration, then API Key Management. Each organization
   needs its own key. One key cannot export two organizations.
+- Use an Organization API key, not a User key, if you want each organization's risk
+  score. The service refuses the score for a User key from a non-administrator.
 - Keep the keys open in your password manager. You paste them one at a time.
 
 You do not need to know each organization's region. The setup finds it.

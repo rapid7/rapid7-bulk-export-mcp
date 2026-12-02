@@ -998,11 +998,13 @@ def query_rapid7(sql: str) -> str:
     """Execute a SQL query against the Rapid7 database.
 
     Warn first when a question needs a figure the export does not supply: CISA KEV,
-    a 0 to 1000 organization risk score, trends or deltas between snapshots, or, in
-    multi-org mode, remediated counts or MTTR per organization. Say what is missing
-    before answering, never approximate it in silence, and name any stand-in as a stand-in.
-    For CISA KEV, use the dashboard cards' KEV figures when they are not null, and never
-    derive KEV from hasExploits.
+    trends or deltas between snapshots, or, in multi-org mode, remediated counts or MTTR
+    per organization. Say what is missing before answering, never approximate it in
+    silence, and name any stand-in as a stand-in. For CISA KEV, use the dashboard cards'
+    KEV figures when they are not null, and never derive KEV from hasExploits.
+    The 0 to 1000 organization risk score is not in these tables. In multi-org mode the
+    server fetches it after each load. Quote it from get_rapid7_org_coverage(), and
+    never compute it from assets.riskScore.
 
     The database contains the following tables loaded from Rapid7 InsightVM
     Bulk Export API Parquet files:
@@ -1196,7 +1198,9 @@ def get_rapid7_dashboard_card(card: str) -> str:
     Args:
         card: One of:
             - portfolio_summary: totals of active findings by severity.
-            - org_risk_distribution: mean asset risk score per organization, with the median.
+            - org_risk_distribution: each organization's stored 0 to 1000 risk score, with the
+              median, when at least one organization has a current score. The mean asset risk
+              score is a stand-in, used only when no organization has a current score.
             - new_vulnerabilities: critical and high findings that became active, per week.
             - remediated_vulnerabilities: reintroduced critical and high findings per week,
               standing in for remediated ones.
@@ -1245,10 +1249,12 @@ def get_rapid7_dashboard_card(card: str) -> str:
 
 UNSUPPORTED_AGGREGATIONS_WARNING = (
     "If the user asks for a figure the export does not supply, warn them before you answer: "
-    "CISA KEV, a 0 to 1000 organization risk score, trends or deltas between snapshots, and "
-    "remediated counts or MTTR per organization in multi-org mode. Say what is missing and "
-    "why, never approximate it in silence, and name any stand-in as a stand-in. For CISA KEV, "
-    "use the cards' KEV figures when they are not null, and never derive KEV from hasExploits."
+    "CISA KEV, trends or deltas between snapshots, and remediated counts or MTTR per "
+    "organization in multi-org mode. Say what is missing and why, never approximate it in "
+    "silence, and name any stand-in as a stand-in. For CISA KEV, use the cards' KEV figures "
+    "when they are not null, and never derive KEV from hasExploits. The 0 to 1000 organization "
+    "risk score is not in the export tables. Quote it from get_rapid7_org_coverage(), and "
+    "never compute it from assets.riskScore."
 )
 """The same list as the skill's "Figures the export cannot supply" section."""
 
@@ -1305,6 +1311,12 @@ def generate_rapid7_dashboard_report() -> str:
     or it was not loaded), and labels each combined card with how many it covers. Combined
     figures are left out only when the data holds rows from an earlier run, which would
     make them wrong rather than partial.
+
+    When at least one organization has a current risk score, the risk distribution card plots
+    the stored scores on a fixed 0 to 1000 axis and names each organization without one, with
+    its reason. The comparison card shows the stored score and sorts an organization without
+    one last. The mean asset risk score is a stand-in, used only when no organization has a
+    current score.
 
     Returns:
         The path of the new HTML file (readable only by its owner), the coverage state, and
@@ -2036,7 +2048,9 @@ def get_rapid7_org_coverage() -> str:
 
     Returns:
         Per-organization row and asset counts, plus any configured organization with
-        no data loaded.
+        no data loaded. In multi-org mode it ends with "Risk score available for N of M
+        organisations." and the score or the reason for each organization. Quote that line
+        and the reasons whenever the user asks about risk scores.
     """
     global db
 

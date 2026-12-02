@@ -165,6 +165,27 @@ Each step is non-blocking. The tracking DB (`rapid7_bulk_export_tracking.db`) re
 - It is fail-soft: any error reading the metadata yields an empty note and never breaks the
   query.
 
+**Organisation risk score (multi-org only)**
+- `src/risk_score.py` fetches the platform's 0 to 1000 organisation risk score with the org's own
+  key. It never raises. It maps each outcome to a status from `extensions.code` or
+  `extensions.classification`, plus HTTP 401 and 403, never from the message text: `ok`,
+  `no_score`, `not_enabled`, `not_permitted`, `unavailable`, `not_supported`, `invalid`.
+- The orchestrator hook `_record_risk_score` runs after an org-scoped vulnerability load with
+  rows, after COMPLETE is recorded. It never runs in single-org mode and never fails a load. It
+  stores nothing when the export's label names zero or several org IDs.
+- The `_org_risk_score` table in the data database holds one row per org: `org_id` (primary
+  key), `risk_score` (INTEGER, set only for `ok`), `status`, `fetched_at`. A failed attempt
+  stores NULL with its status. It is not in `ORG_SCOPED_TABLES` or `KNOWN_TABLES`.
+- A row is current only when `fetched_at` is at or after the org's vulnerability load time.
+  The report uses stored scores when at least one org has a current one. Otherwise it keeps the
+  mean asset risk score as a stand-in. The risk card draws the median and the "highest" label
+  only when every org has a current score, and until then it prints `COMPARE_WARNING`.
+- `src/risk_score_coverage.py` builds the N of M line and the reason per organization for
+  `get_rapid7_org_coverage`. The report takes only the reasons from it, through
+  `dashboard_queries._missing_scores`.
+- An autouse fixture in `tests/conftest.py` stubs `risk_score.fetch_org_risk_score`. Tests must
+  never call the real service. A test that needs another result patches the function itself.
+
 ## Testing
 
 Table-driven tests throughout. New export types need tests in `tests/test_export_manager.py` covering: happy path, correct mutation/variables sent, in-progress error handling, auth error.
