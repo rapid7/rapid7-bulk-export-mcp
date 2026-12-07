@@ -68,8 +68,9 @@ def _resolve_api_key() -> Optional[str]:
     source has it, rather than raising, so callers can distinguish "absent" from
     "invalid" without catching an exception.
     """
-    api_key = os.environ.get("RAPID7_API_KEY")
-    if not api_key:
+    api_key = os.environ.get("RAPID7_API_KEY", "")
+    unfilled = api_key.strip().startswith("${") or not api_key.strip()
+    if unfilled:
         api_key = _get_key_from_keychain("RAPID7_API_KEY")
     return api_key or None
 
