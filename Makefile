@@ -1,7 +1,6 @@
-.PHONY: help version check-version bump-version lint lint-fix security test build \
-       docker-build docker-build-slim docker-build-distroless docker-test docker-test-slim \
-       docker-test-distroless docker-clean package-mcpb package-skill package clean \
-       create-release release
+.PHONY: help version check-version bump-version lint lint-fix security test local-test \
+       local-multi-org-test docker-build docker-test docker-clean package-mcpb package-skill \
+       package create-release release clean
 
 SHELL := /usr/bin/env bash
 VERSION := $(shell jq -r '.version' manifest.json)
