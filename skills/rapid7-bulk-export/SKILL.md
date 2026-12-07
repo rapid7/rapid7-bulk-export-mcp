@@ -166,8 +166,8 @@ Never in the export, in any mode:
   organization. In multi-org mode the server
   fetches the score itself: see "Organisation risk score" below.
 - **Trends, deltas and history.** Each export is one snapshot of what is open now, so
-  there is no earlier value to compare with, and a finding remediated before the export
-  has no row at all. The data supports only these time-based answers: findings carry
+  it holds no trends and there is no earlier value to compare with, and a finding
+  remediated before the export has no row at all. The data supports only these time-based answers: findings carry
   `firstFoundTimestamp` and `reintroducedTimestamp`, and the remediation export carries
   dates for the range it covers. Say which of these an answer uses.
 - **Assessment coverage**, without the assessed-asset dataset, which this tool does not
