@@ -26,8 +26,7 @@ _MARKED_PERIODS = 26
 _MUTED_LINE = "rgba(248,250,250,0.38)"
 _MUTED_DOT = "rgba(248,250,250,0.55)"
 _MUTED_TIP = "#9aa5aa"
-"""The UX prototype's colours for every series that is not one of the three leads."""
-"""The prototype draws every series but the three largest as thin grey lines."""
+"""Colours for every series that is not one of the three leads, drawn as thin grey lines."""
 _HIGHEST = "#ff903d"
 _MAX_VALUE = 1e300
 _SVG_OPEN = '<svg viewBox="0 0 {w} {h}" width="100%" role="img" xmlns="http://www.w3.org/2000/svg" font-family="{f}">'
@@ -96,7 +95,7 @@ def _tick(value: float) -> float:
 
 
 def _largest(points: Dict[str, Dict[str, float]], count: int) -> Set[str]:
-    """The series with the largest totals, which the UX prototype draws heavier and marks."""
+    """The series with the largest totals, which the chart draws heavier and marks."""
     ranked = sorted(points, key=lambda name: (-sum(points[name].values()), name))
     return set(ranked[:count])
 
@@ -262,7 +261,7 @@ def dot_plot(
     Args:
         median: Drawn as a dashed marker when given. It combines organisations, so pass it
             only when every organisation is present.
-        mark_highest: Label the highest dot, as the prototype does. It compares organisations,
+        mark_highest: Label the highest dot. It compares organisations,
             so pass it only when every organisation is present.
         domain: A fixed axis from its first value to its second, with five evenly spaced ticks.
             Values outside it are drawn at its nearer end.

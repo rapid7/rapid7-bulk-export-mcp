@@ -104,7 +104,7 @@ def confirm(prompt: str) -> bool:
     return ask(f"{prompt} (Y/n)").lower() in ("", "y", "yes")
 
 
-def _carry_over(path: str) -> Optional[Dict[str, str]]:
+def _carry_over() -> Optional[Dict[str, str]]:
     """Offer to keep the key the customer already uses as the first organization."""
     print("You may already use one Rapid7 API key in Claude Desktop (the Rapid7 API Key setting).")
     if not confirm("Keep that organization in the list too?"):
@@ -159,7 +159,7 @@ def command_add(path: str) -> int:
     orgs = load_orgs(path)
     print(f"Organizations file: {path}")
     print(f"Keys are stored in: {keystore.name()}\n")
-    pending = _carry_over(path) if not os.path.exists(path) else None
+    pending = _carry_over() if not os.path.exists(path) else None
 
     added = 0
     while True:

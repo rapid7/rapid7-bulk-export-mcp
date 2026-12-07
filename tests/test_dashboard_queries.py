@@ -185,7 +185,7 @@ def test_org_comparison_gives_each_ux_column_per_org(db):
     assert [row["orgId"] for row in result["results"]["by_org"]] == ["ORG-A", "ORG-B"]
 
 
-def test_the_cards_follow_the_ux_phase_1_prototype():
+def test_the_cards_have_the_expected_titles_in_order():
     assert [card.title for card in CARDS.values()] == [
         "Portfolio summary",
         "Organisation risk distribution",

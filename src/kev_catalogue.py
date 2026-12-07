@@ -1,8 +1,7 @@
 """Fetch, check, and store the CISA Known Exploited Vulnerabilities (KEV) catalogue.
 
 No bulk export carries a KEV flag, so the multi-org report matches each finding's own CVE IDs
-against CISA's public catalogue. This is the fast, interim route: when an export starts to
-carry KEV, the report should use that and this module can go.
+against CISA's public catalogue.
 
 The catalogue changes most days, so it cannot be pinned to one hash. It is fetched only from
 CISA's own feed over verified HTTPS, checked strictly before anything is stored, and stored with

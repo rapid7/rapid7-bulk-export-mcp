@@ -43,7 +43,6 @@ def _context(tmp_path, db, **overrides):
         db_lock=threading.RLock(),
         get_db=lambda: holder["db"],
         ensure_db=lambda: holder["db"],
-        set_db=lambda v: holder.__setitem__("db", v),
         load_config=lambda: {"api_key": "k", "endpoint": "https://example.test"},
         get_export_status=lambda config, eid: _status(),
         download_all_files=lambda urls, api_key: [b"x" * 200 for _ in urls],
