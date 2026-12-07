@@ -673,13 +673,8 @@ def test_VulnerabilityDatabase_OrgScopedPolicyRefreshKeepsOtherSource():
         db.close()
 
 
-def test_VulnerabilityDatabase_OrgScopedLoadRollsBackOnColumnDrift():
-    """An org whose export has extra columns fails the load without losing the other orgs.
-
-    Export features are enabled per org, so two orgs in one tenant can legitimately
-    produce different column sets. The insert then fails, and the already-loaded orgs
-    must survive it.
-    """
+def test_VulnerabilityDatabase_OrgScopedLoadAddsNewColumnsAndKeepsOtherOrgs():
+    """Export features are enabled per org, so an org with extra columns must still load."""
     with tempfile.TemporaryDirectory() as tmpdir:
         db = VulnerabilityDatabase(str(Path(tmpdir) / "column_drift.db"))
         db.load_parquet_files_by_prefix({"asset_vulnerability": [_write_org_parquet(tmpdir, "ORG-A", ["V1", "V2"])]})
@@ -696,14 +691,15 @@ def test_VulnerabilityDatabase_OrgScopedLoadRollsBackOnColumnDrift():
         wider_path = Path(tmpdir) / "org-b-wider.parquet"
         pq.write_table(wider, wider_path)
 
-        with pytest.raises(ValueError, match="rolled back"):
-            db.load_parquet_files_by_prefix({"asset_vulnerability": [str(wider_path)]}, org_scoped=True)
+        db.load_parquet_files_by_prefix({"asset_vulnerability": [str(wider_path)]}, org_scoped=True)
 
         by_org = {
-            row["orgId"]: row["c"]
-            for row in db.query('SELECT "orgId", COUNT(*) AS c FROM vulnerabilities GROUP BY "orgId"')
+            row["orgId"]: (row["c"], row["epss"])
+            for row in db.query(
+                'SELECT "orgId", COUNT(*) AS c, MAX("epssScore") AS epss FROM vulnerabilities GROUP BY "orgId"'
+            )
         }
-        assert by_org == {"ORG-A": 2}, f"ORG-A must survive ORG-B failing to load, found {by_org}"
+        assert by_org == {"ORG-A": (2, None), "ORG-B": (1, 0.42)}, f"found {by_org}"
         db.close()
 
 

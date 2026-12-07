@@ -112,7 +112,7 @@ prints, in full, below.
 
 ### A3. Write the config
 
-Replace `<uv-path>` with the output of `which uv`, and `jearls` with your username.
+Replace `<uv-path>` with the output of `which uv`, and `<you>` with your username.
 
 ```json
 {
@@ -122,14 +122,14 @@ Replace `<uv-path>` with the output of `which uv`, and `jearls` with your userna
       "args": [
         "run",
         "--directory",
-        "/Users/jearls/rapid7/rapid7-bulk-export-mcp",
+        "/Users/<you>/rapid7/rapid7-bulk-export-mcp",
         "run_server.py"
       ],
       "env": {
         "RAPID7_API_KEY": "",
         "RAPID7_REGION": "us",
-        "RAPID7_ORGS_FILE": "/Users/jearls/.rapid7_mcp/orgs.json",
-        "DATA_DIR": "/Users/jearls/.rapid7_mcp_dev"
+        "RAPID7_ORGS_FILE": "/Users/<you>/.rapid7_mcp/orgs.json",
+        "DATA_DIR": "/Users/<you>/.rapid7_mcp_dev"
       }
     }
   }

@@ -131,6 +131,21 @@ def _delete_db_files(db_path: str) -> None:
             os.remove(path)
 
 
+def _quote_identifier(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _insert_by_name(conn: Any, table_name: str, select_expr: str) -> None:
+    """Insert by column name, adding columns the table lacks, because orgs differ in optional columns and order."""
+    known = {row[0].lower() for row in conn.execute(f"DESCRIBE {table_name}").fetchall()}  # nosec B608
+    for column_name, column_type, *_ in conn.execute(f"DESCRIBE {select_expr}").fetchall():
+        if column_name.lower() not in known:
+            conn.execute(  # nosec B608
+                f"ALTER TABLE {table_name} ADD COLUMN {_quote_identifier(column_name)} {column_type}"
+            )
+    conn.execute(f"INSERT INTO {table_name} BY NAME {select_expr}")  # nosec B608
+
+
 def _normalize_prefix(prefix: str) -> str:
     """Normalize API prefix to match PREFIX_TABLE_MAP keys.
 
@@ -489,7 +504,7 @@ class VulnerabilityDatabase:
                             conn.execute(f"CREATE TABLE {table_name} AS {select_expr}")  # nosec B608
                         else:
                             # Table exists (from earlier file in this call, or pre-existing in append mode)
-                            conn.execute(f"INSERT INTO {table_name} {select_expr}")  # nosec B608
+                            _insert_by_name(conn, table_name, select_expr)
                         tables_touched.add(table_name)
                     except Exception as e:
                         print(
