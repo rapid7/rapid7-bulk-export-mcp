@@ -7,7 +7,7 @@ ever see a card's small result set, never the raw findings. Every label is HTML-
 import math
 from datetime import date, timedelta
 from html import escape
-from typing import Any, Callable, Collection, Dict, List, Optional, Sequence, Set
+from typing import Any, Callable, Collection, Dict, List, Optional, Sequence, Set, Tuple
 
 Formatter = Callable[[Any], str]
 
@@ -255,25 +255,30 @@ def dot_plot(
     median: Any = None,
     mark_highest: bool = False,
     leads: Optional[Collection[str]] = None,
+    domain: Optional[Tuple[float, float]] = None,
 ) -> str:
-    """One dot per row on a single axis from the lowest to the highest value.
+    """One dot per row on a single axis, from the lowest to the highest value unless a domain is given.
 
     Args:
         median: Drawn as a dashed marker when given. It combines organisations, so pass it
             only when every organisation is present.
         mark_highest: Label the highest dot, as the prototype does. It compares organisations,
             so pass it only when every organisation is present.
+        domain: A fixed axis from its first value to its second, with five evenly spaced ticks.
+            Values outside it are drawn at its nearer end.
     """
     measured = [(str(r.get(label_key)), _maybe_value(r.get(value_key))) for r in rows]
     values = [(label, v) for label, v in measured if v is not None]
     if not values:
         return ""
-    low, high = min(v for _, v in values), max(v for _, v in values)
+    low, high = domain or (min(v for _, v in values), max(v for _, v in values))
     span = high - low or 1.0
     left, right, axis_y, dot_y = 40, 960, 130, 110
 
     def x_at(v: float) -> float:
-        return (left + right) / 2 if high == low else left + (right - left) * (v - low) / span
+        if high == low:
+            return (left + right) / 2
+        return left + (right - left) * (min(max(v, low), high) - low) / span
 
     leads = set(leads) if leads is not None else _largest({label: {"v": v} for label, v in values}, _LEADS)
     # Coloured dots take the bottom lanes and draw last, so a pile of equal scores never
@@ -323,7 +328,10 @@ def dot_plot(
             f'fill="{_HIGHEST}" text-anchor="end">'
             f"highest {escape(fmt(top_value))}</text>"
         )
-    ticks = [low] if high == low else [low, _tick((low + high) / 2), high]
+    if domain:
+        ticks = [low + (high - low) * i / 4 for i in range(5)]
+    else:
+        ticks = [low] if high == low else [low, _tick((low + high) / 2), high]
     for v in ticks:
         parts.append(
             f'<text x="{x_at(v):.2f}" y="{axis_y + 20}" font-size="11" fill="{_LABEL}" text-anchor="middle">'
