@@ -50,6 +50,7 @@ from .export_manager import (
 )
 from .export_tracker import ExportTracker
 from .graphql_client import RegionUnavailableError
+from .risk_score_coverage import VULNERABILITIES_TABLE, build_risk_score_coverage, risk_score_lines
 
 # The remediation retry path lives in the orchestrator now; re-export the
 # exception here because the tool tests raise it as mcp_server.ExportInProgressError.
@@ -1329,8 +1330,11 @@ def generate_rapid7_dashboard_report() -> str:
         cards = [run_card(db, name) for name in CARDS]
         # Inside the lock: a load records itself in the tracker after it releases the lock,
         # so a load seen here as complete finished before the cards were read.
-        configured, _loaded_today, warnings, gaps = _coverage_warnings(orgs_in_data)
+        configured, loaded_today, warnings, gaps = _coverage_warnings(orgs_in_data)
         empty_orgs = _loaded_empty(configured)
+        risk_section = _risk_score_section(
+            configured, loaded_today, empty_orgs, _read_risk_scores(db) if configured else None
+        )
     except ValueError as e:
         return f"✗ {redact_secret(str(e))}"
     except Exception as e:
@@ -1380,6 +1384,7 @@ def generate_rapid7_dashboard_report() -> str:
     ]
     lines += [f"  - {warning}" for warning in warnings]
     lines.append(f"Cards: {', '.join(card['title'] for card in cards)}.")
+    lines += risk_section
     return "\n".join(lines)
 
 
@@ -1991,6 +1996,28 @@ def _gap_lines(gaps: dict) -> list:
     return [_gap_line(label, info) for label, info in gaps.items()]
 
 
+def _read_risk_scores(database: VulnerabilityDatabase) -> Optional[tuple]:
+    """The stored labels, risk score rows and per-org vulnerability load times, or None when unreadable."""
+    try:
+        return (
+            database.get_org_labels(),
+            database.get_org_risk_scores(),
+            database.get_org_load_metadata(VULNERABILITIES_TABLE),
+        )
+    except Exception as e:
+        logging.getLogger(__name__).warning("Could not read the organisation risk scores (%s)", type(e).__name__)
+        return None
+
+
+def _risk_score_section(configured: list, loaded_today: list, loaded_empty: list, stored: Optional[tuple]) -> list:
+    """Risk score coverage lines for the configured organisations. Single-org mode has none."""
+    if not configured:
+        return []
+    if stored is None:
+        return ["Risk score coverage could not be read."]
+    return risk_score_lines(build_risk_score_coverage(configured, loaded_today, *stored, loaded_empty=loaded_empty))
+
+
 @mcp.tool(
     annotations=ToolAnnotations(
         title="Get Rapid7 Org Coverage",
@@ -2036,6 +2063,7 @@ def get_rapid7_org_coverage() -> str:
             'SELECT "orgId" AS org_id, COUNT(*) AS findings, COUNT(DISTINCT "assetId") AS assets'
             ' FROM vulnerabilities GROUP BY "orgId" ORDER BY findings DESC'
         )
+        stored_scores = _read_risk_scores(db)
     except Exception as e:
         return f"✗ Error reading org coverage: {str(e)}"
     finally:
@@ -2052,6 +2080,8 @@ def get_rapid7_org_coverage() -> str:
 
     result += f"\nConfigured organizations: {len(configured)}\nLoaded today: {len(loaded_today)}\n"
     empty_orgs = _loaded_empty(configured)
+    risk_lines = _risk_score_section(configured, loaded_today, empty_orgs, stored_scores)
+    risk_section = "\n" + "".join(f"{line}\n" for line in risk_lines)
     if empty_orgs:
         result += f"Loaded with no findings: {', '.join(empty_orgs)}.\n"
 
@@ -2059,7 +2089,7 @@ def get_rapid7_org_coverage() -> str:
         result += "\n⚠️  Do not present these as portfolio totals yet.\n"
         for warning in warnings + _gap_lines(gaps):
             result += f"  - {warning}\n"
-        return result
+        return result + risk_section
 
     if gaps:
         covered = len(configured) - len(gaps)
@@ -2069,7 +2099,7 @@ def get_rapid7_org_coverage() -> str:
             f"Combined figures cover only these {covered} organizations. Say so with every combined "
             f"figure, and name the organizations left out.\n"
         )
-        return result
+        return result + risk_section
 
     # An org that loaded but has no findings contributes no row above. Say so, rather
     # than reporting a shortfall that would look identical to a failed load.
@@ -2081,7 +2111,7 @@ def get_rapid7_org_coverage() -> str:
     else:
         result += "\nCounts match. Portfolio totals cover every configured organization.\n"
 
-    return result
+    return result + risk_section
 
 
 def _configure_logging() -> None:
