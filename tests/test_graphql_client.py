@@ -178,3 +178,144 @@ class TestSendGraphQLRequest:
         send_graphql_request(endpoint, api_key, query)
 
         assert responses.calls[0].request.headers["Content-Type"] == "application/json"
+
+
+class TestGraphQLResponseError:
+    """GraphQL errors raise GraphQLResponseError, a ValueError that keeps the raw errors."""
+
+    _ENDPOINT = "https://us.api.insight.rapid7.com/export/graphql"
+
+    @pytest.mark.parametrize(
+        "errors, expected_message",
+        [
+            (
+                [{"message": "Not entitled", "extensions": {"code": "NOT_ENTITLED"}}],
+                "GraphQL errors: Not entitled",
+            ),
+            (
+                [{"message": "first"}, {"message": "second", "extensions": {"code": "X"}}],
+                "GraphQL errors: first; second",
+            ),
+            (
+                [{"code": "UNKNOWN_ERROR"}],
+                "GraphQL errors: {'code': 'UNKNOWN_ERROR'}",
+            ),
+        ],
+    )
+    @responses.activate
+    def test_message_text_unchanged_and_errors_kept(self, errors, expected_message):
+        from src.graphql_client import GraphQLResponseError
+
+        responses.add(responses.POST, self._ENDPOINT, json={"errors": errors}, status=200)
+
+        with pytest.raises(GraphQLResponseError) as exc_info:
+            send_graphql_request(self._ENDPOINT, "test-key-1", "query { test }")
+
+        assert isinstance(exc_info.value, ValueError)
+        assert str(exc_info.value) == expected_message
+        assert exc_info.value.errors == errors
+
+    @responses.activate
+    def test_errors_keep_extensions(self):
+        from src.graphql_client import GraphQLResponseError
+
+        errors = [
+            {"message": "Off", "extensions": {"code": "FEATURE_DISABLED", "classification": "DataFetchingException"}}
+        ]
+        responses.add(responses.POST, self._ENDPOINT, json={"errors": errors}, status=200)
+
+        with pytest.raises(GraphQLResponseError) as exc_info:
+            send_graphql_request(self._ENDPOINT, "test-key-1", "query { test }")
+
+        assert exc_info.value.errors[0]["extensions"] == {
+            "code": "FEATURE_DISABLED",
+            "classification": "DataFetchingException",
+        }
+
+    @responses.activate
+    def test_key_not_in_error_text(self):
+        from src.graphql_client import GraphQLResponseError
+
+        responses.add(responses.POST, self._ENDPOINT, json={"errors": [{"message": "Denied"}]}, status=200)
+
+        with pytest.raises(GraphQLResponseError) as exc_info:
+            send_graphql_request(self._ENDPOINT, "test-key-RECOGNISABLE-1", "query { test }")
+
+        assert "test-key-RECOGNISABLE-1" not in str(exc_info.value)
+        assert "test-key-RECOGNISABLE-1" not in repr(exc_info.value.errors)
+
+    @responses.activate
+    def test_timeout_is_passed_to_requests(self, monkeypatch):
+        import src.graphql_client as client
+
+        seen = {}
+        real_post = client.requests.post
+
+        def spy(*args, **kwargs):
+            seen["timeout"] = kwargs.get("timeout")
+            return real_post(*args, **kwargs)
+
+        monkeypatch.setattr(client.requests, "post", spy)
+        responses.add(responses.POST, self._ENDPOINT, json={"data": {}}, status=200)
+
+        send_graphql_request(self._ENDPOINT, "test-key-1", "query { test }", timeout=(5, 10))
+
+        assert seen["timeout"] == (5, 10)
+
+    @responses.activate
+    def test_empty_errors_list_keeps_data(self):
+        from src.graphql_client import GraphQLResponseError
+
+        responses.add(responses.POST, self._ENDPOINT, json={"errors": [], "data": {"x": None}}, status=200)
+
+        with pytest.raises(GraphQLResponseError) as exc_info:
+            send_graphql_request(self._ENDPOINT, "test-key-1", "query { test }")
+
+        assert str(exc_info.value) == "GraphQL errors: "
+        assert exc_info.value.errors == []
+        assert exc_info.value.data == {"x": None}
+
+
+class TestMalformedGraphQLBodies:
+    """A body that is not a GraphQL response object raises a plain ValueError with no body text."""
+
+    _ENDPOINT = "https://us.api.insight.rapid7.com/export/graphql"
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            '{"errors": null}',
+            '{"errors": {"message": "secret-body-text"}}',
+            '{"errors": ["secret-body-text"]}',
+            '{"errors": [{"message": "ok"}, "secret-body-text"]}',
+            "12345",
+            '"secret-body-text errors"',
+            '["errors", "secret-body-text"]',
+        ],
+        ids=["errors null", "errors dict", "errors strings", "errors mixed", "number", "string", "list"],
+    )
+    @responses.activate
+    def test_malformed_body_raises_plain_value_error(self, body):
+        from src.graphql_client import GraphQLResponseError
+
+        responses.add(responses.POST, self._ENDPOINT, body=body, status=200, content_type="application/json")
+
+        with pytest.raises(ValueError) as exc_info:
+            send_graphql_request(self._ENDPOINT, "test-key-1", "query { test }")
+
+        assert not isinstance(exc_info.value, GraphQLResponseError)
+        assert "secret-body-text" not in str(exc_info.value)
+        assert "test-key-1" not in str(exc_info.value)
+
+    @responses.activate
+    def test_non_string_message_keeps_errors(self):
+        from src.graphql_client import GraphQLResponseError
+
+        errors = [{"message": 42, "extensions": {"code": "X"}}]
+        responses.add(responses.POST, self._ENDPOINT, json={"errors": errors}, status=200)
+
+        with pytest.raises(GraphQLResponseError) as exc_info:
+            send_graphql_request(self._ENDPOINT, "test-key-1", "query { test }")
+
+        assert str(exc_info.value) == "GraphQL errors: 42"
+        assert exc_info.value.errors == errors

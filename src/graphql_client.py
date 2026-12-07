@@ -6,7 +6,7 @@ It provides functionality to send GraphQL queries and mutations with proper
 authentication and error handling.
 """
 
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import requests
@@ -21,6 +21,16 @@ _GATEWAY_ERRORS = frozenset({502, 503, 504})
 
 class RegionUnavailableError(requests.RequestException):
     """The region's API could not be reached, or its gateway answered 502, 503, or 504."""
+
+
+class GraphQLResponseError(ValueError):
+    """The service answered with GraphQL ``errors``. ``.errors`` keeps the raw error dicts, extensions included,
+    and ``.data`` keeps the response's ``data`` member (None when absent)."""
+
+    def __init__(self, message: str, errors: List[Dict[str, Any]], data: Any = None):
+        super().__init__(message)
+        self.errors = errors
+        self.data = data
 
 
 def send_graphql_request(
@@ -51,7 +61,7 @@ def send_graphql_request(
     Raises:
         RegionUnavailableError: If the region cannot be reached or answers 502, 503, or 504
         requests.HTTPError: If the HTTP response status code is not 200
-        ValueError: If the response contains GraphQL errors
+        GraphQLResponseError: If the response contains GraphQL errors (a ValueError)
         requests.RequestException: If the network request fails
 
     Example:
@@ -89,9 +99,18 @@ def send_graphql_request(
     # Parse JSON response
     response_data = response.json()
 
+    # The fixed messages carry no body text, because a body can echo the request.
+    if not isinstance(response_data, dict):
+        raise ValueError("GraphQL response is not a JSON object")
+
     # Check for GraphQL errors
     if "errors" in response_data:
-        error_messages = [error.get("message", str(error)) for error in response_data["errors"]]
-        raise ValueError(f"GraphQL errors: {'; '.join(error_messages)}")
+        errors = response_data["errors"]
+        if not isinstance(errors, list) or not all(isinstance(error, dict) for error in errors):
+            raise ValueError("GraphQL response has a malformed errors member")
+        error_messages = [str(error.get("message", error)) for error in errors]
+        raise GraphQLResponseError(
+            f"GraphQL errors: {'; '.join(error_messages)}", errors, data=response_data.get("data")
+        )
 
     return response_data

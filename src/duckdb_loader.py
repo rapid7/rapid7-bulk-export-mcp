@@ -10,11 +10,13 @@ import math
 import os
 import sys
 import threading
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 import duckdb
 
+from . import risk_score as _risk_score
 from .db_utils import connect_with_retry, duckdb_connection
 
 # No limit unless one is configured, so local stdio and Docker queries run to
@@ -88,6 +90,19 @@ def _has_column(conn, table_name: str, column: str) -> bool:
 ORG_LOAD_METADATA_TABLE = "_org_load_metadata"
 ORG_LABELS_TABLE = "_org_labels"
 """The configured label of each org a multi-org load refreshed, so reports can name it."""
+ORG_RISK_SCORE_TABLE = "_org_risk_score"
+"""Each org's last risk score attempt, failures included, which a failed or empty load leaves untouched."""
+
+
+@dataclass(frozen=True)
+class OrgRiskScoreRow:
+    """Only status ``ok`` carries a score."""
+
+    org_id: str
+    risk_score: Optional[int]
+    status: str
+    fetched_at: datetime
+
 
 # Tables an org-scoped refresh replaces for the refreshed org even when the new export
 # has no rows for them. Only the vulnerability export loads per org today, and it
@@ -703,6 +718,51 @@ class VulnerabilityDatabase:
                 return {}
             rows = conn.execute(f"SELECT org_id, org_label FROM {ORG_LABELS_TABLE}").fetchall()  # nosec B608
         return {row[0]: row[1] for row in rows}
+
+    def record_org_risk_score(
+        self, org_id: str, result: _risk_score.RiskScoreResult, fetched_at: Optional[datetime] = None
+    ) -> None:
+        """Replace an org's stored attempt. A result that breaks the status and score contract raises ValueError."""
+        status, score = result.status, result.score
+        if status not in _risk_score.STATUSES:
+            raise ValueError(f"Unknown risk score status: {status!r}")
+        if status == _risk_score.OK:
+            if type(score) is not int or not _risk_score.MIN_SCORE <= score <= _risk_score.MAX_SCORE:
+                raise ValueError(f"Risk score with status ok must be an int from 0 to 1000, got {score!r}")
+        elif score is not None:
+            raise ValueError(f"Risk score with status {status!r} must be None, got {score!r}")
+        with duckdb_connection(self.db_path) as conn:
+            conn.execute(
+                f"""
+                CREATE TABLE IF NOT EXISTS {ORG_RISK_SCORE_TABLE} (
+                    org_id VARCHAR PRIMARY KEY,
+                    risk_score INTEGER,
+                    status VARCHAR NOT NULL,
+                    fetched_at TIMESTAMP NOT NULL
+                )
+                """  # nosec B608
+            )
+            conn.execute(
+                f"""
+                INSERT INTO {ORG_RISK_SCORE_TABLE} (org_id, risk_score, status, fetched_at) VALUES (?, ?, ?, ?)
+                ON CONFLICT (org_id) DO UPDATE SET
+                    risk_score = EXCLUDED.risk_score, status = EXCLUDED.status, fetched_at = EXCLUDED.fetched_at
+                """,  # nosec B608
+                [str(org_id), score, status, fetched_at or utc_now()],
+            )
+
+    def get_org_risk_scores(self) -> Dict[str, OrgRiskScoreRow]:
+        """Every stored attempt, including orgs no longer in ``_org_labels``. Join through the labels to drop those."""
+        with duckdb_connection(self.db_path, read_only=True) as conn:
+            exists = conn.execute(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = ?", [ORG_RISK_SCORE_TABLE]
+            ).fetchone()
+            if not exists or exists[0] == 0:
+                return {}
+            rows = conn.execute(
+                f"SELECT org_id, risk_score, status, fetched_at FROM {ORG_RISK_SCORE_TABLE}"  # nosec B608
+            ).fetchall()
+        return {row[0]: OrgRiskScoreRow(*row) for row in rows}
 
     def get_org_load_metadata(self, table_name: str) -> Dict[str, datetime]:
         """Return each org's last load time for one table, or an empty mapping."""
