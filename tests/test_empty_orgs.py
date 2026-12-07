@@ -111,7 +111,10 @@ def test_the_report_does_not_name_an_org_that_was_not_loaded(report):
 
 
 def test_the_report_names_every_org_that_loaded_with_no_findings(report):
-    assert "Loaded with no findings: europe, us." in report({"japan": 5, "us": 0, "europe": 0})
+    html = report({"japan": 5, "us": 0, "europe": 0})
+
+    assert "Loaded with no findings: europe." in html
+    assert "The export for us was empty today, so its figures are from the earlier load on " in html
 
 
 def test_the_renderer_leaves_its_output_unchanged_by_default():

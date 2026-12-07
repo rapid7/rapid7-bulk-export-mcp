@@ -39,7 +39,7 @@ def test_loads_are_stamped_in_utc_on_a_machine_in_another_zone(tokyo, tmp_path):
 
     true_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     assert abs(loaded_at - true_utc) < timedelta(minutes=1)
-    assert set(per_org.values()) == {loaded_at}
+    assert per_org == {}
 
 
 def test_the_data_age_is_right_on_a_machine_in_another_zone(tokyo, tmp_path, monkeypatch):

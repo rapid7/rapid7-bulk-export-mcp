@@ -205,6 +205,9 @@ or one of these reasons:
 - "the stored score is older than the loaded data, reload this organisation's data to
   fetch it again"
 - "loaded with no findings, so no score was fetched"
+- "the export was empty today, so no score was fetched and its figures are from the earlier
+  load": the organisation's earlier rows are kept, and coverage and the report name the
+  date of that load. Say the figures are not from today.
 
 When the user asks about an organisation's risk score:
 

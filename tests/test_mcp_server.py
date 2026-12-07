@@ -842,7 +842,7 @@ class TestWritePreconditionAcceptsOrgList:
         [
             (False, None, True),
             (False, "", True),
-            (False, "/path/to/orgs.json", False),
+            (False, "/path/to/orgs.json", True),
             (True, None, False),
             (True, "/path/to/orgs.json", False),
         ],

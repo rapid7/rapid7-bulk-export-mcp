@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .report_charts import dot_plot, line_chart
-from .risk_score_coverage import COMPARE_WARNING
+from .risk_score_coverage import COMPARE_WARNING, earlier_loads
 
 _ASSETS = Path(__file__).parent / "assets"
 
@@ -727,15 +727,22 @@ def _data_dates(cards: List[Dict[str, Any]]) -> str:
 
 
 def _card_section(
-    card: Dict[str, Any], coverage_complete: bool, colours: Dict[str, str], scope: Optional[str] = None
+    card: Dict[str, Any],
+    coverage_complete: bool,
+    colours: Dict[str, str],
+    scope: Optional[str] = None,
+    earlier: Optional[str] = None,
 ) -> str:
     parts = [
         f'<section class="card" id="{escape(card["card"])}">',
         f'<p class="sec">{escape(card["title"])}</p>',
         f'<p class="hint">{escape(card.get("description", ""))}</p>',
     ]
-    if scope and set(card["results"]) - set(card.get("per_org", ())):
+    combines = bool(set(card["results"]) - set(card.get("per_org", ())))
+    if scope and combines:
         parts.append(f'<p class="scope">{escape(scope)}</p>')
+    if earlier and combines and coverage_complete:
+        parts.append(f'<p class="scope">Includes figures from an earlier load: {escape(earlier)}.</p>')
     parts += _card_body(card, coverage_complete, colours)
     parts.append(
         '<details class="about"><summary>About this card</summary>'
@@ -847,9 +854,14 @@ def render_report(
             region was unavailable. Combined figures are then shown, and each card that
             combines organisations says how many of configured_count it covers.
         configured_count: How many organisations are configured. Required with excluded.
-        empty_orgs: Organisations that loaded today with no findings, named after the organisation list.
+        empty_orgs: Organisations whose export today was empty, named after the organisation list. One
+            whose org still has rows from an earlier load is shown with that load's date instead.
     """
     labels = {org: label for card in cards for org, label in (card.get("org_labels") or {}).items()}
+    loaded_at = {str(org): when for card in cards for org, when in card.get("as_of_by_org", {}).items()}
+    stale = earlier_loads(empty_orgs, labels, loaded_at)
+    no_findings = [label for label in empty_orgs if label not in stale]
+    earlier = ", ".join(f"{label} (loaded {_when(when)})" for label, when in stale.items())
     ids = _org_ids(cards)
     names = _display_names(ids, labels)
     # Keyed by org ID, so a renamed label never moves another org's colour.
@@ -878,6 +890,11 @@ def render_report(
             f'<div class="strip warning"><strong>Coverage: {escape(scope)}.</strong> '
             f"{escape(' '.join(excluded))} Figures below exclude {'it' if len(excluded) == 1 else 'them'}.</div>"
         )
+    elif coverage_complete and earlier:
+        coverage = (
+            '<div class="strip warning">Organisation coverage check: complete, but some figures are from an '
+            f"earlier load: {escape(earlier)}.</div>"
+        )
     elif coverage_complete:
         coverage = '<div class="strip">Organisation coverage check: complete.</div>'
     else:
@@ -898,9 +915,14 @@ def render_report(
         f'<p class="sub">Generated {escape(_when(generated_at))} &middot; {escape(counted)}</p>',
         f'<p class="sub">Organisations: {escape(", ".join("(no organisation)" if o == "None" else o for o in orgs))}. '
         f"Data date: {escape(_data_dates(cards))}.</p>",
-        *([f'<p class="sub">Loaded with no findings: {escape(", ".join(empty_orgs))}.</p>'] if empty_orgs else []),
+        *([f'<p class="sub">Loaded with no findings: {escape(", ".join(no_findings))}.</p>'] if no_findings else []),
+        *(
+            f'<p class="sub">The export for {escape(label)} was empty today, so its figures are from the '
+            f"earlier load on {escape(_when(when))}.</p>"
+            for label, when in stale.items()
+        ),
         coverage,
         kev_line,
     ]
-    body = [_card_section(card, coverage_complete, colours, scope) for card in cards]
+    body = [_card_section(card, coverage_complete, colours, scope, earlier) for card in cards]
     return "\n".join(header + body + [f"</div><script>{_SCRIPT}</script></body></html>"])
