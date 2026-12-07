@@ -4,6 +4,8 @@ Every multi-org change to shared code (loader, orchestrator, config, existing to
 leave this path unchanged. These tests pin it.
 """
 
+from datetime import datetime
+
 import pytest
 
 from src import mcp_server
@@ -49,6 +51,8 @@ def test_a_snapshot_load_never_fails_because_of_per_org_load_times(tmp_path, mon
 
 def test_a_failed_per_org_write_clears_stale_times_so_cards_use_the_table_time(tmp_path, monkeypatch, no_org_file):
     database = _load(tmp_path, rows=SINGLE_ORG)
+    with duckdb_connection(database.db_path) as conn:
+        database._record_org_load_metadata(conn, {"vulnerabilities": {"ORG-A"}}, datetime(2020, 1, 1), replace=True)
     database.close()
     assert VulnerabilityDatabase(str(tmp_path / "dashboard.db")).get_org_load_metadata("vulnerabilities")
 
@@ -65,7 +69,7 @@ def test_a_failed_per_org_write_clears_stale_times_so_cards_use_the_table_time(t
 
 def test_a_database_loaded_before_per_org_times_still_builds_every_card(served):
     with duckdb_connection(served.db_path) as conn:
-        conn.execute(f"DROP TABLE {ORG_LOAD_METADATA_TABLE}")
+        conn.execute(f"DROP TABLE IF EXISTS {ORG_LOAD_METADATA_TABLE}")
 
     for card in CARDS:
         assert run_card(served, card)["orgs"] == ["ORG-A"]

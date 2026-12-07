@@ -84,6 +84,11 @@ def _has_column(conn, table_name: str, column: str) -> bool:
     return bool(row and row[0])
 
 
+def _table_exists(conn, table_name: str) -> bool:
+    row = conn.execute("SELECT COUNT(*) FROM information_schema.tables WHERE table_name = ?", [table_name]).fetchone()
+    return bool(row and row[0])
+
+
 # Per-org load times. One table holds several orgs loaded at different times, and the
 # per-table time above is overwritten by whichever org loaded last, so ageing every org
 # to it would age an older org's findings against a later org's load.
@@ -553,7 +558,9 @@ class VulnerabilityDatabase:
             if tables_touched and not org_scoped:
                 loaded_at = utc_now()
                 self._record_load_metadata(conn, tables_touched, loaded_at)
-                if not append:
+                # Only an org-scoped load creates the per-org table. A single-org database
+                # never has it, so a snapshot load there skips the full scan for orgs.
+                if not append and _table_exists(conn, ORG_LOAD_METADATA_TABLE):
                     self._refresh_org_load_metadata(conn, tables_touched, loaded_at)
 
         # Reclaim disk space from dropped tables. DuckDB does not shrink the file

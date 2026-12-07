@@ -7,6 +7,7 @@ allowing AI assistants to query and analyze the data.
 """
 
 import datetime as _dt
+import fnmatch
 import glob
 import json
 import logging
@@ -50,7 +51,12 @@ from .export_manager import (
 )
 from .export_tracker import ExportTracker
 from .graphql_client import RegionUnavailableError
-from .risk_score_coverage import VULNERABILITIES_TABLE, build_risk_score_coverage, risk_score_lines
+from .risk_score_coverage import (
+    VULNERABILITIES_TABLE,
+    build_risk_score_coverage,
+    empty_export_lines,
+    risk_score_lines,
+)
 
 # The remediation retry path lives in the orchestrator now; re-export the
 # exception here because the tool tests raise it as mcp_server.ExportInProgressError.
@@ -170,11 +176,36 @@ def _write_precondition() -> Optional[str]:
 
     A configured org list also counts: a multi-org setup holds one key per org and
     may have no single default key. A missing per-org key still fails loudly, in
-    load_org_configs, before any export starts.
+    load_org_configs, before any export starts. An orgs file that lists no org, or
+    cannot be read, holds no key at all, so it does not count.
     """
-    if not key_configured() and not orgs_file_path():
+    if not key_configured() and not _configured_org_labels():
         return _NO_KEY_MESSAGE
     return None
+
+
+def _configured_org_labels() -> Optional[list]:
+    """Return the labels the orgs file lists, [] when none is in use, or None when it cannot be read."""
+    if not orgs_file_path():
+        return []
+    try:
+        return load_org_labels()
+    except Exception:
+        return None
+
+
+def _unlabelled_snapshot_refusal(export_type: str) -> Optional[str]:
+    """An unlabelled load is a snapshot that drops every org's rows; an unreadable orgs file fails closed."""
+    if export_type not in MULTI_ORG_EXPORT_TYPES or not orgs_file_path():
+        return None
+    if _configured_org_labels() == []:
+        return None
+    return (
+        f"✗ An organization list is configured, so an unlabelled {export_type} export is refused: "
+        "loading it would replace every organization's rows with one unnamed snapshot.\n\n"
+        "Pass org_label to name the organization (list_rapid7_orgs() shows the labels), "
+        "or use start_rapid7_multi_org_export() for all of them."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -538,6 +569,10 @@ def start_rapid7_export(
             f"✗ export_type '{export_type}' cannot be exported per org yet. "
             f"Supported per org: {', '.join(MULTI_ORG_EXPORT_TYPES)}."
         )
+    if label is None:
+        refusal = _unlabelled_snapshot_refusal(export_type)
+        if refusal is not None:
+            return refusal
 
     try:
         config = _config_for_org(label)
@@ -796,7 +831,7 @@ def check_rapid7_export_status(export_id: str) -> str:
             )
 
     except Exception as e:
-        return f"✗ Error checking export status: {str(e)}"
+        return redact_secret(f"✗ Error checking export status: {str(e)}")
 
 
 def _download_and_load_files(
@@ -877,12 +912,39 @@ def download_rapid7_export(export_id: str, export_type: str = "vulnerability") -
         Confirmation that the background job has started, plus how to
         check on it.
     """
+    return _start_download(export_id, export_type)[1]
+
+
+_DOWNLOAD_STARTED = "started"
+_DOWNLOAD_ACTIVE = "active"
+_DOWNLOAD_PROCESSING = "processing"
+_DOWNLOAD_PLATFORM_FAILED = "platform_failed"
+_DOWNLOAD_NO_FILES = "no_files"
+_DOWNLOAD_UNAVAILABLE = "unavailable"
+_DOWNLOAD_REFUSED = "refused"
+
+_claim_locks: dict = {}
+_claim_locks_guard = threading.Lock()
+
+
+def _claim_lock(export_id: str) -> threading.Lock:
+    with _claim_locks_guard:
+        return _claim_locks.setdefault(export_id, threading.Lock())
+
+
+def _start_download(export_id: str, export_type: str) -> tuple:
+    """The download tool, with its outcome classified so the multi-org scan can act on it.
+
+    Returns (outcome, text, reason). The text is the tool's answer. The reason is the
+    raw error for _DOWNLOAD_UNAVAILABLE and _DOWNLOAD_REFUSED, else None.
+    """
     precondition = _write_precondition()
     if precondition is not None:
-        return precondition
+        return _DOWNLOAD_REFUSED, precondition, precondition
 
     if export_type not in VALID_EXPORT_TYPES:
-        return f"✗ Invalid export_type: '{export_type}'. Valid values are: {', '.join(VALID_EXPORT_TYPES)}"
+        text = f"✗ Invalid export_type: '{export_type}'. Valid values are: {', '.join(VALID_EXPORT_TYPES)}"
+        return _DOWNLOAD_REFUSED, text, text
 
     try:
         # Resolve the owning org first: an export id is only visible to the key that
@@ -897,17 +959,23 @@ def download_rapid7_export(export_id: str, export_type: str = "vulnerability") -
         # export that means a snapshot load which discards every other org.
         tracked_type = known.get("export_type") if known else None
         if tracked_type is not None and tracked_type != export_type:
-            return (
+            text = (
                 f"✗ Export '{export_id}' is a {tracked_type} export, not {export_type}.\n\n"
                 f"Retry with: download_rapid7_export("
                 f'export_id="{export_id}", export_type="{tracked_type}")'
             )
+            return _DOWNLOAD_REFUSED, text, text.splitlines()[0]
         if org_label is not None and export_type not in MULTI_ORG_EXPORT_TYPES:
-            return (
+            text = (
                 f"✗ Export '{export_id}' belongs to org '{org_label}', and export_type "
                 f"'{export_type}' cannot be loaded per org. Supported per org: "
                 f"{', '.join(MULTI_ORG_EXPORT_TYPES)}."
             )
+            return _DOWNLOAD_REFUSED, text, text
+        if org_label is None:
+            refusal = _unlabelled_snapshot_refusal(export_type)
+            if refusal is not None:
+                return _DOWNLOAD_REFUSED, refusal, refusal.splitlines()[0]
 
         config = _config_for_org(org_label)
 
@@ -916,7 +984,7 @@ def download_rapid7_export(export_id: str, export_type: str = "vulnerability") -
         current_status = status_info["status"]
 
         if current_status not in ["COMPLETE", "SUCCEEDED"]:
-            return (
+            text = (
                 f"✗ Export is not yet complete.\n\n"
                 f"Export ID: {export_id}\n"
                 f"Status: {current_status}\n\n"
@@ -924,41 +992,47 @@ def download_rapid7_export(export_id: str, export_type: str = "vulnerability") -
                 f"check_rapid7_export_status("
                 f'export_id="{export_id}")'
             )
+            outcome = _DOWNLOAD_PLATFORM_FAILED if current_status == "FAILED" else _DOWNLOAD_PROCESSING
+            return outcome, text, None
 
         if not status_info["parquetFiles"]:
-            return f"✗ Export complete but has no files.\n\nExport ID: {export_id}"
+            return _DOWNLOAD_NO_FILES, f"✗ Export complete but has no files.\n\nExport ID: {export_id}", None
 
-        # Don't start a second job for the same export if one's already running.
-        # Re-read rather than reuse the snapshot above: the platform status call in
-        # between takes long enough for another caller to have started one.
-        tracker = _tracker()
-        existing = tracker.get_export_by_id(export_id)
-        if existing is not None and existing.get("status") in _ACTIVE_PHASES:
-            tracker.close()
-            return (
-                f"⏳ A download for this export is already in progress "
-                f"(status: {existing['status']}).\n\n"
-                f"Export ID: {export_id}\n"
-                f'Check progress with: check_rapid7_export_status(export_id="{export_id}")'
-            )
-
-        # Record the initial phase durably. The row usually already exists at
-        # PENDING (start_rapid7_export inserts it); save_export upserts so a
-        # directly-supplied export_id is tracked too.
+        # The check and the claim must be atomic: two callers that both see no active
+        # load would each start one, and a remediation load appends its rows twice.
         parquet_urls = status_info["parquetFiles"]
-        tracker.save_export(
-            export_id=export_id,
-            status=PHASE_DOWNLOADING,
-            parquet_urls=parquet_urls,
-            export_type=export_type,
-            org_label=org_label,
-        )
-        tracker.set_phase(
-            export_id,
-            PHASE_DOWNLOADING,
-            phase_detail=f"queued: {len(parquet_urls)} file(s) to download",
-        )
-        tracker.close()
+        with _claim_lock(export_id):
+            tracker = _tracker()
+            try:
+                existing = tracker.get_export_by_id(export_id)
+                if existing is not None and existing.get("status") in _ACTIVE_PHASES:
+                    return (
+                        _DOWNLOAD_ACTIVE,
+                        (
+                            f"⏳ A download for this export is already in progress "
+                            f"(status: {existing['status']}).\n\n"
+                            f"Export ID: {export_id}\n"
+                            f'Check progress with: check_rapid7_export_status(export_id="{export_id}")'
+                        ),
+                        None,
+                    )
+
+                # The row usually already exists at PENDING (start_rapid7_export inserts
+                # it); save_export upserts so a directly-supplied export_id is tracked too.
+                tracker.save_export(
+                    export_id=export_id,
+                    status=PHASE_DOWNLOADING,
+                    parquet_urls=parquet_urls,
+                    export_type=export_type,
+                    org_label=org_label,
+                )
+                tracker.set_phase(
+                    export_id,
+                    PHASE_DOWNLOADING,
+                    phase_detail=f"queued: {len(parquet_urls)} file(s) to download",
+                )
+            finally:
+                tracker.close()
 
         thread = threading.Thread(
             target=orchestrator.run_download_and_load,
@@ -968,21 +1042,28 @@ def download_rapid7_export(export_id: str, export_type: str = "vulnerability") -
         thread.start()
 
         return (
-            f"▶️ Started downloading and loading {export_type} export in the background.\n\n"
-            f"Export ID: {export_id}\n"
-            f"Files: {len(parquet_urls)}\n\n"
-            f"This can take several minutes for large exports. Check progress with:\n"
-            f'check_rapid7_export_status(export_id="{export_id}")'
+            _DOWNLOAD_STARTED,
+            (
+                f"▶️ Started downloading and loading {export_type} export in the background.\n\n"
+                f"Export ID: {export_id}\n"
+                f"Files: {len(parquet_urls)}\n\n"
+                f"This can take several minutes for large exports. Check progress with:\n"
+                f'check_rapid7_export_status(export_id="{export_id}")'
+            ),
+            None,
         )
 
     except Exception as e:
-        return redact_secret(
+        text = redact_secret(
             f"✗ Error starting download for {export_type}: {str(e)}\n\n"
             f"Export ID: {export_id}\n"
             f"Retry with: download_rapid7_export("
             f'export_id="{export_id}", '
             f'export_type="{export_type}")'
         )
+        if isinstance(e, RegionUnavailableError):
+            return _DOWNLOAD_UNAVAILABLE, text, redact_secret(str(e))
+        return _DOWNLOAD_REFUSED, text, redact_secret(str(e))
 
 
 @mcp.tool(
@@ -1426,6 +1507,23 @@ def multi_org_report() -> str:
     )
 
 
+_SAVED_REPORT_PATTERN = "multi-org-report-*.html"
+
+
+def _purge_saved_reports() -> int:
+    """Delete saved reports and return the count, skipping symlinks so deletes stay inside the data folder."""
+    reports = _DATA_DIR / "reports"
+    if reports.is_symlink() or not reports.is_dir():
+        return 0
+    removed = 0
+    with os.scandir(reports) as entries:
+        for entry in entries:
+            if fnmatch.fnmatchcase(entry.name, _SAVED_REPORT_PATTERN) and entry.is_file(follow_symlinks=False):
+                os.unlink(entry.path)
+                removed += 1
+    return removed
+
+
 @mcp.tool(
     annotations=ToolAnnotations(
         title="Purge Rapid7 Data",
@@ -1444,6 +1542,7 @@ def purge_rapid7_data() -> str:
     - The main vulnerability database (rapid7_bulk_export.db)
     - The export tracking database (rapid7_bulk_export_tracking.db)
     - Any associated WAL files
+    - The saved multi-org HTML reports (reports/multi-org-report-*.html)
 
     Use this when you are done with your analysis session, before handing
     off a machine, or to free disk space. After purging, you will need to
@@ -1495,11 +1594,14 @@ def purge_rapid7_data() -> str:
         tracker = ExportTracker(str(_DATA_DIR / "rapid7_bulk_export_tracking.db"))
         tracker.purge()
 
+        reports_removed = _purge_saved_reports()
+
         return (
             "✓ All local Rapid7 data has been purged.\n\n"
             "Deleted:\n"
             "  - Vulnerability database (rapid7_bulk_export.db)\n"
-            "  - Export tracking database (rapid7_bulk_export_tracking.db)\n\n"
+            "  - Export tracking database (rapid7_bulk_export_tracking.db)\n"
+            f"  - {reports_removed} saved HTML report(s) (reports/multi-org-report-*.html)\n\n"
             "To load new data, run start_rapid7_export() followed by download_rapid7_export()."
         )
 
@@ -1803,7 +1905,7 @@ def _scan_orgs_once(configs: list, export_type: str) -> tuple:
         lines: list = []
         loaded = 0
         pending = 0
-        missing = 0
+        attention: list = []
         unavailable = 0
         queued = 0
         outages = tracker.get_unavailable_today(export_type)
@@ -1830,7 +1932,7 @@ def _scan_orgs_once(configs: list, export_type: str) -> tuple:
                     continue
                 if in_flight is None:
                     lines.append(f"  {label}: no export today. Start it with start_rapid7_export(org_label='{label}').")
-                    missing += 1
+                    attention.append((label, "no export today"))
                     continue
                 export_id = in_flight["export_id"]
                 status = in_flight.get("status")
@@ -1840,15 +1942,31 @@ def _scan_orgs_once(configs: list, export_type: str) -> tuple:
                     pending += 1
                 elif status == PHASE_FAILED:
                     lines.append(f"  {label}: FAILED. Retry with download_rapid7_export('{export_id}').")
-                    missing += 1
+                    attention.append((label, "the local download or load failed"))
                 elif active >= _MAX_CONCURRENT_ORG_LOADS:
                     lines.append(f"  {label}: ready, queued behind {active} running load(s)")
                     queued += 1
                 else:
-                    outcome = download_rapid7_export(export_id=export_id, export_type=export_type)
-                    lines.append(f"  {label}: {outcome.splitlines()[0]}")
-                    pending += 1
-                    active += 1
+                    outcome, text, reason = _start_download(export_id, export_type)
+                    if outcome == _DOWNLOAD_UNAVAILABLE:
+                        tracker.record_unavailable(label, export_type, config["region"], reason)
+                        outage = tracker.get_unavailable_today(export_type).get(label, {})
+                        lines.append(f"  {_gap_line(label, outage)} Retry later to include it.")
+                        unavailable += 1
+                        continue
+                    lines.append(f"  {label}: {text.splitlines()[0]}")
+                    if outcome == _DOWNLOAD_STARTED:
+                        active += 1
+                        pending += 1
+                    elif outcome in (_DOWNLOAD_ACTIVE, _DOWNLOAD_PROCESSING):
+                        pending += 1
+                    elif outcome == _DOWNLOAD_PLATFORM_FAILED:
+                        retry = f"start_rapid7_export(org_label='{label}')"
+                        attention.append((label, f"the platform export failed. Start a new one with {retry}"))
+                    elif outcome == _DOWNLOAD_NO_FILES:
+                        attention.append((label, "the platform export finished with no files"))
+                    else:
+                        attention.append((label, reason))
             else:
                 lines.append(f"  {label}: loaded ({row.get('row_count')} rows)")
                 loaded += 1
@@ -1857,6 +1975,7 @@ def _scan_orgs_once(configs: list, export_type: str) -> tuple:
 
     # A queued org still needs another poll, so it counts as outstanding work.
     pending += queued
+    missing = len(attention)
 
     result = f"{export_type.capitalize()} exports across {len(configs)} organization(s):\n\n"
     result += "\n".join(lines) + "\n\n"
@@ -1864,6 +1983,8 @@ def _scan_orgs_once(configs: list, export_type: str) -> tuple:
         f"Loaded: {loaded}   In progress: {pending}   Region unavailable: {unavailable}   "
         f"Needs attention: {missing}\n\n"
     )
+    if attention:
+        result += "Needs attention:\n" + "".join(f"  - {label}: {why}\n" for label, why in attention) + "\n"
     if pending:
         result += "Still working. Call check_rapid7_multi_org_export() again to keep waiting."
     elif missing or unavailable:
@@ -2096,8 +2217,9 @@ def get_rapid7_org_coverage() -> str:
     empty_orgs = _loaded_empty(configured)
     risk_lines = _risk_score_section(configured, loaded_today, empty_orgs, stored_scores)
     risk_section = "\n" + "".join(f"{line}\n" for line in risk_lines)
-    if empty_orgs:
-        result += f"Loaded with no findings: {', '.join(empty_orgs)}.\n"
+    labels, _, loaded_at = stored_scores or ({}, {}, {})
+    for line in empty_export_lines(empty_orgs, labels, loaded_at):
+        result += f"{line}\n"
 
     if warnings:
         result += "\n⚠️  Do not present these as portfolio totals yet.\n"

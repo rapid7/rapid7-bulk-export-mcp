@@ -19,7 +19,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from src import mcp_server
+from src import mcp_server, orchestrator
 from src.db_utils import duckdb_connection
 from src.duckdb_loader import VulnerabilityDatabase
 
@@ -147,6 +147,13 @@ def _counts_by_org():
     return {row["org_id"]: row["c"] for row in rows}
 
 
+def _join_background_loads(timeout=30.0):
+    """The rows are visible before the load thread finishes its catalogue and score steps."""
+    for thread in threading.enumerate():
+        if getattr(thread, "_target", None) is orchestrator.run_download_and_load:
+            thread.join(timeout=timeout)
+
+
 def _load_one_org(label, expected_rows=None, timeout=30.0):
     """Export and load a single org, waiting for the background load to finish."""
     mcp_server.start_rapid7_export(export_type="vulnerability", org_label=label)
@@ -162,10 +169,12 @@ def _load_one_org(label, expected_rows=None, timeout=30.0):
             tracker = mcp_server._tracker()
             try:
                 if tracker.get_today_export(export_type="vulnerability", org_label=label) is not None:
+                    _join_background_loads()
                     return
             finally:
                 tracker.close()
         elif _counts_by_org().get(org_id) == target:
+            _join_background_loads()
             return
         time.sleep(0.2)
     raise AssertionError(f"org '{label}' did not reach {target} rows within {timeout}s: {_counts_by_org()}")

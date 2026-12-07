@@ -10,6 +10,7 @@ from src import risk_score as rs
 from src.db_utils import duckdb_connection
 from src.duckdb_loader import ORG_RISK_SCORE_TABLE, OrgRiskScoreRow, VulnerabilityDatabase
 from src.risk_score_coverage import (
+    EMPTY_EXPORT,
     LOADED_EMPTY,
     NOT_FETCHED,
     NOT_RECORDED,
@@ -27,6 +28,7 @@ FAKE_KEY = "fake-key-not-real-0000"
 AT = datetime(2026, 12, 1, 9, 0)
 STALE_REASON = "the stored score is older than the loaded data, reload this organisation's data to fetch it again"
 EMPTY_REASON = "loaded with no findings, so no score was fetched"
+EARLIER_REASON = "the export was empty today, so no score was fetched and its figures are from the earlier load"
 MIXED_SENTENCE = "Do not compare scores across organisations until every organisation has one."
 
 REASONS = [
@@ -70,14 +72,14 @@ def _build(configured, loaded_today, labels, rows, loaded_at=None, loaded_empty=
 @pytest.mark.parametrize(
     ("labels", "rows", "loaded_at", "expected"),
     [
-        ({"ORG-A": "a"}, {}, None, (LOADED_EMPTY, EMPTY_REASON)),
+        ({"ORG-A": "a"}, {}, None, (EMPTY_EXPORT, EARLIER_REASON)),
         ({}, {}, None, (LOADED_EMPTY, EMPTY_REASON)),
         ({"ORG-A": "a"}, {"ORG-A": _row("ORG-A", rs.OK, 432)}, None, (rs.OK, None)),
         (
             {"ORG-A": "a"},
             {"ORG-A": _row("ORG-A", rs.OK, 432)},
             {"ORG-A": AT + timedelta(hours=1)},
-            (LOADED_EMPTY, EMPTY_REASON),
+            (EMPTY_EXPORT, EARLIER_REASON),
         ),
     ],
     ids=["older-label-no-row", "first-ever-empty-load", "current-row-from-earlier-load", "stale-row"],
@@ -455,4 +457,4 @@ def test_the_coverage_tool_reports_an_org_that_loaded_empty(served, monkeypatch)
 
     coverage = mcp_server.get_rapid7_org_coverage()
 
-    assert f"  - europe: {EMPTY_REASON}\n" in coverage
+    assert f"  - europe: {EARLIER_REASON}\n" in coverage

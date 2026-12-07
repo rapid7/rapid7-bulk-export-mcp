@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from . import risk_score as rs
 from .duckdb_loader import OrgRiskScoreRow, VulnerabilityDatabase
@@ -14,6 +14,8 @@ NOT_RECORDED = "not_recorded"
 """Data loaded, but the label names no org ID or several, so the hook stored nothing."""
 LOADED_EMPTY = "loaded_empty"
 """Loaded with no findings today, which the hook does not fetch for, and no current row."""
+EMPTY_EXPORT = "empty_export"
+"""Today's export was empty, so the org's rows and any score are from an earlier load."""
 STALE = "stale"
 """The stored attempt predates the org's loaded data: that load's store step failed or was skipped."""
 
@@ -31,6 +33,7 @@ REASONS = {
     NOT_RECORDED: "no score recorded for this label, see the server log",
     STALE: "the stored score is older than the loaded data, reload this organisation's data to fetch it again",
     LOADED_EMPTY: "loaded with no findings, so no score was fetched",
+    EMPTY_EXPORT: "the export was empty today, so no score was fetched and its figures are from the earlier load",
 }
 
 COMPARE_WARNING = "Do not compare scores across organisations until every organisation has one."
@@ -86,7 +89,8 @@ def _entry(
     if current:
         return _stored_entry(label, row)
     if loaded_empty:
-        return OrgRiskScoreEntry(label, LOADED_EMPTY, REASONS[LOADED_EMPTY])
+        status = EMPTY_EXPORT if any(org in loaded_at for org in org_ids) else LOADED_EMPTY
+        return OrgRiskScoreEntry(label, status, REASONS[status])
     if not loaded_today:
         return OrgRiskScoreEntry(label, NOT_FETCHED, REASONS[NOT_FETCHED])
     if org_id is None:
@@ -132,6 +136,41 @@ def build_risk_score_coverage(
     )
     scored = sum(1 for entry in entries if entry.status == rs.OK)
     return RiskScoreCoverage(scored=scored, total=len(configured), entries=entries)
+
+
+def earlier_loads(
+    empty_labels: Iterable[str], labels_by_org_id: Mapping[str, str], loaded_at_by_org_id: Mapping[str, Any]
+) -> Dict[str, Any]:
+    """Each label whose export was empty today but whose org has rows from an earlier load, with that load time.
+
+    An empty export names no org and deletes nothing, so the label keeps its org and the org keeps its
+    rows and its earlier load time. A label with no such org keeps the "loaded with no findings" wording.
+    """
+    empty = set(empty_labels)
+    found: Dict[str, Any] = {}
+    for org_id, label in labels_by_org_id.items():
+        when = loaded_at_by_org_id.get(org_id)
+        if label in empty and when is not None:
+            found[label] = max(found[label], when) if label in found else when
+    return {label: found[label] for label in sorted(found)}
+
+
+def empty_export_lines(
+    empty_labels: Iterable[str], labels_by_org_id: Mapping[str, str], loaded_at_by_org_id: Mapping[str, datetime]
+) -> List[str]:
+    """The coverage lines for organisations whose export was empty today."""
+    empty_labels = list(empty_labels)
+    earlier = earlier_loads(empty_labels, labels_by_org_id, loaded_at_by_org_id)
+    lines = []
+    no_findings = [label for label in empty_labels if label not in earlier]
+    if no_findings:
+        lines.append(f"Loaded with no findings: {', '.join(no_findings)}.")
+    for label, when in earlier.items():
+        lines.append(
+            f"The export for {label} was empty today, so its figures are from the earlier load on "
+            f"{when:%Y-%m-%d %H:%M} UTC. Portfolio totals include those earlier figures."
+        )
+    return lines
 
 
 def risk_score_lines(coverage: RiskScoreCoverage) -> List[str]:
