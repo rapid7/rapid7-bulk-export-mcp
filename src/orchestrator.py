@@ -124,8 +124,6 @@ class OrchestratorContext:
             never run concurrently with a table being dropped/recreated.
         get_db: Return the current shared database handle, or None.
         ensure_db: Open the shared database if it is not open yet and return it.
-        set_db: Replace the shared database handle (used when building into a
-            fresh ``db_path``).
         load_config: Load and validate the Rapid7 configuration.
         get_export_status: Fetch an export's platform-side status.
         download_all_files: Download the given parquet URLs.
@@ -149,7 +147,6 @@ class OrchestratorContext:
     db_lock: threading.RLock
     get_db: Callable[[], Optional[VulnerabilityDatabase]]
     ensure_db: Callable[[], VulnerabilityDatabase]
-    set_db: Callable[[Optional[VulnerabilityDatabase]], None]
     load_config: Callable[[], dict] = _load_config
     get_export_status: Callable[..., dict] = _get_export_status
     download_all_files: Callable[..., list] = _download_all_files
@@ -622,7 +619,6 @@ def _foreground_context(db_path: str, data_dir: Path, **overrides) -> Orchestrat
         db_lock=threading.RLock(),
         get_db=lambda: holder["db"],
         ensure_db=_ensure,
-        set_db=lambda value: holder.__setitem__("db", value),
         **overrides,
     )
 

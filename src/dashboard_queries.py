@@ -1,8 +1,7 @@
 """Prebaked queries behind the multi-org dashboard cards.
 
 Every card's numbers come from fixed, tested SQL here, never from SQL the AI writes,
-so the same data always gives the same answer. The cards and their copy follow the UX
-phase 1 prototype. Where the export lacks a figure, the card says what stands in. Two rules
+so the same data always gives the same answer. Where the export lacks a figure, the card says what stands in. Two rules
 apply throughout:
 
 * "Active" means a finding with no matching vulnerability exception, and that rule

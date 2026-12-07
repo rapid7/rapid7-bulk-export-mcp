@@ -89,10 +89,10 @@ def test_hostile_text_in_a_tooltip_stays_text(cards):
     assert 'data-series="&lt;img src=x onerror=&quot;1&quot;&gt;"' in html
 
 
-def test_the_report_uses_the_callisto_dark_theme_and_the_logo(cards):
+def test_the_report_uses_the_dark_theme_and_the_logo(cards):
     html = _html(cards)
 
-    assert '<html lang="en" data-rds-brand="callisto" data-rds-mode="dark">' in html
+    assert '<html lang="en" data-rds-mode="dark">' in html
     assert 'aria-label="Rapid7"' in html
     assert "--rds-bg-default: #181d1f" in html
 
@@ -324,7 +324,7 @@ PROTOTYPE_COPY = {
     "remediated_vulnerabilities": ("Remediated critical and high vulnerabilities", None),
     "org_risk_distribution": ("Organisation risk distribution", None),
 }
-"""Copy taken from the UX phase 1 prototype. None means the data cannot support the prototype's wording."""
+"""Expected copy for each card. None means the data cannot support that wording."""
 
 
 def test_the_report_carries_the_ux_titles_and_copy(cards):

@@ -423,11 +423,11 @@ class ExportTracker:
             if active_job_statuses:
                 placeholders = ", ".join("?" for _ in active_job_statuses)
                 rows = conn.execute(
-                    f"SELECT job_id, start_date, end_date, chunks FROM export_jobs "  # nosec B608
+                    f"SELECT job_id, chunks FROM export_jobs "  # nosec B608
                     f"WHERE status IN ({placeholders})",
                     active_job_statuses,
                 ).fetchall()
-                for job_id, jstart, jend, chunks_json in rows:
+                for job_id, chunks_json in rows:
                     chunks = json.loads(chunks_json) if chunks_json else []
                     loaded = [f"{c['start']} → {c['end']}" for c in chunks if c.get("status") == "loaded"]
                     missing = [f"{c['start']} → {c['end']}" for c in chunks if c.get("status") != "loaded"]

@@ -274,16 +274,11 @@ def _orchestrator_context() -> orchestrator.OrchestratorContext:
     / _IN_PROGRESS_RETRY_SECS all continue to take effect.
     """
 
-    def _set_db(value):
-        global db
-        db = value
-
     return orchestrator.OrchestratorContext(
         data_dir=_DATA_DIR,
         db_lock=_db_lock,
         get_db=lambda: db,
         ensure_db=_initialize_shared_db,
-        set_db=_set_db,
         load_config=lambda: load_config(),
         get_export_status=lambda config, export_id: get_export_status(config, export_id),
         download_all_files=lambda urls, api_key: download_all_files(urls, api_key),

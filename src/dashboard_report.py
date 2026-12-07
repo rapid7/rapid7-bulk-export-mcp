@@ -4,7 +4,7 @@ The server renders the report, not the AI, so every run of the same data gives t
 document and no number is ever retyped. Every value is HTML-escaped because the data
 carries host names, titles and solution text that reach a browser.
 
-The look follows the RDS Callisto dark theme: a small token layer, Inter embedded as
+The look is a dark theme: a small token layer, Inter embedded as
 base64, and the Rapid7 logo as inline SVG, so the file opens offline. Inter is under the
 SIL Open Font License, which ships beside the font files in assets/.
 """
@@ -25,9 +25,9 @@ from .risk_score_coverage import COMPARE_WARNING, earlier_loads
 _ASSETS = Path(__file__).parent / "assets"
 
 LEAD_COLOURS = ("#77b8ec", "#ff3d82", "#7262c4")
-"""The UX prototype's colours for its three lead organisations, the highest risk scores, in rank order."""
+"""Colours for the three lead organisations, the highest risk scores, in rank order."""
 MUTED_COLOUR = "rgba(248,250,250,0.38)"
-"""The prototype's colour for every other organisation, wherever it appears."""
+"""Colour for every other organisation, wherever it appears."""
 
 HEAT_RAMP = (
     ("#ffe100", "#181d1f"),
@@ -36,7 +36,7 @@ HEAT_RAMP = (
     ("#b72935", "#ffffff"),
     ("#982c35", "#ffffff"),
 )
-"""RDS Callisto dark heat ramp, warning to critical, as (background, text) per quintile."""
+"""Dark heat ramp, warning to critical, as (background, text) per quintile."""
 
 _STYLE = """
 :root {
@@ -285,7 +285,7 @@ _SCRIPT = """
   });
 })();
 """
-"""Hover tooltips and line focus, as the UX prototype has. Clicking a legend label keeps
+"""Hover tooltips and line focus. Clicking a legend label keeps
 that series selected, hides the others, and rescales the y axis to the selection, until it
 is clicked again or Escape is pressed.
 Fixed code: it reads each chart point's own <title> and writes only textContent, so no data
@@ -355,7 +355,7 @@ def _decimal_text(value: Any) -> str:
 
 
 _WHOLE_NUMBERS = {"risk_score", "mean_risk", "median_risk", "max_risk", "median_of_org_means", "org_risk_score"}
-"""Risk scores shown as whole numbers, as the prototype shows them."""
+"""Risk scores shown as whole numbers."""
 
 
 def _whole(value: Any) -> Any:
@@ -448,10 +448,6 @@ def _tiles_or_table(
     return _tiles([(label, row[key], notes.get(key, "")) for label, key in items])
 
 
-def _note(prefix: str, value: Any, suffix: str = "") -> str:
-    return f"{prefix} {_number_text(value)}{suffix}" if _is_number(value) else ""
-
-
 def _kev_source(kev: Optional[Dict[str, Any]]) -> str:
     return f"CISA KEV catalogue {kev.get('version')}, released {_when(str(kev.get('released')))}" if kev else ""
 
@@ -488,7 +484,7 @@ def _heat_step(value: float, values: Sequence[float]) -> int:
 
 
 _SEVERITY_RANGES = {"critical": "9.0-10.0", "high": "7.0-8.9", "medium": "4.0-6.9", "low": "0.1-3.9"}
-"""CVSS v3 score range of each severity, as the UX prototype labels its columns."""
+"""CVSS v3 score range of each severity, shown in its column label."""
 
 
 _AGE_BANDS = ("0-7", "8-30", "31-60", "61-90", "91+")
@@ -499,8 +495,8 @@ def _heat_table(rows: List[Dict[str, Any]], colours: Dict[str, str]) -> str:
     if not rows:
         return '<p class="hint">No rows.</p>'
     severities = [c for c in rows[0] if c != "band"]
-    # The query returns only bands that hold findings. The grid always shows all five, as
-    # the prototype does, so an empty band reads as 0 rather than as missing.
+    # The query returns only bands that hold findings. The grid always shows all five, so
+    # an empty band reads as 0 rather than as missing.
     by_band = {r.get("band"): r for r in rows}
     if set(by_band) <= set(_AGE_BANDS):
         rows = [by_band.get(band) or {"band": band, **{c: 0 for c in severities}} for band in _AGE_BANDS]
@@ -597,7 +593,7 @@ def _by_organisation(table: str, open_: bool) -> str:
 
 
 _LEAD = {("portfolio_summary", "portfolio")}
-"""Results shown first on their card, as the UX prototype leads with its tiles."""
+"""Results shown first on their card."""
 
 _SUPPORTING = {("portfolio_summary", "by_org")}
 """Per-organisation tables that back a card's main widget, shown collapsed under it."""
@@ -755,7 +751,7 @@ def _card_section(
 def _lead_colours(cards: List[Dict[str, Any]], ids: List[str], names: Dict[str, str]) -> Dict[str, str]:
     """The three highest-risk organisations take the lead colours for the whole report.
 
-    As in the UX prototype, the same three are coloured in every chart, legend, and table,
+    The same three are coloured in every chart, legend, and table,
     and every other organisation is muted. With no risk score, the first three by ID lead,
     except in score mode, where only organisations with a stored score lead.
     """
@@ -906,7 +902,7 @@ def render_report(
     counted = _org_count(orgs, excluded, configured_count)
     header = [
         "<!doctype html>",
-        '<html lang="en" data-rds-brand="callisto" data-rds-mode="dark"><head><meta charset="utf-8">',
+        '<html lang="en" data-rds-mode="dark"><head><meta charset="utf-8">',
         "<title>Multi-Org Exposure Dashboard</title>",
         f"<style>/* Inter, copyright The Inter Project Authors, SIL Open Font License 1.1 */\n"
         f'{_font_faces()}\n{_STYLE}</style></head><body><div class="wrap">',
