@@ -9,7 +9,8 @@ tests/
 docs/
 README.md
 SECURITY.md
-LICENSE
+AGENTS.md
+CHANGELOG.md
 
 # Build artifacts
 *.mcpb
@@ -40,3 +41,14 @@ venv/
 
 # Skill folder (separate distribution)
 skills/
+
+# Deployment, build and internal metadata (not needed at runtime)
+deploy/
+scripts/
+Dockerfile
+docker-compose.yml
+.dockerignore
+Makefile
+cortex.yaml
+requirements.txt
+mcp.json

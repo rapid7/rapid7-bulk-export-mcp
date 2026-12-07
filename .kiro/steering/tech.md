@@ -13,10 +13,12 @@
 
 | Library | Purpose |
 |---------|---------|
-| fastmcp | MCP server framework (stdio transport) |
+| fastmcp | MCP server framework (stdio and streamable HTTP transports, bearer-token auth) |
 | duckdb | Local analytical database for Parquet data |
 | pyarrow | Parquet file reading |
 | requests | HTTP client for Rapid7 GraphQL API |
+| keyring | Org API keys in the operating system key store |
+| azure-storage-blob, azure-identity | Database artifact storage in hosted mode |
 
 ## Dev Dependencies
 
@@ -51,6 +53,10 @@ uv run bandit -r src/ -c pyproject.toml
 # Run the MCP server locally
 uv run rapid7-mcp-server
 
+# Headless refresh, and multi-org setup
+uv run rapid7-refresh
+uv run rapid7-orgs menu
+
 # Version check (all files in sync)
 make check-version
 
@@ -66,9 +72,11 @@ make release
 
 ## Configuration
 
-The server requires two environment variables:
-- `RAPID7_API_KEY` — Rapid7 InsightVM API key
-- `RAPID7_REGION` — Region identifier (`us`, `us2`, `us3`, `eu`, `ca`, `au`, `ap`)
+- `RAPID7_API_KEY`: Rapid7 InsightVM API key. Not needed when an orgs file is in use
+- `RAPID7_REGION`: region identifier (`us`, `us2`, `us3`, `eu`, `ca`, `au`, `ap`, `me1`, `aps2`), default `us`
+- `RAPID7_ORGS_FILE`: orgs file for multi-org mode. The default is `orgs.json` in the data directory
+- `DATA_DIR`, else `PLUGIN_DATA`, else `~/.rapid7_mcp`: data directory
+- `MCP_TRANSPORT=http` with `MCP_AUTH_JWKS_URI`, `MCP_AUTH_ISSUER` and `MCP_AUTH_AUDIENCE`: remote mode
 
 ## Code Quality Rules
 

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "rapid7-vulnerability-export"
 version = "0.9.0"
-description = "Python script to export vulnerability data from Rapid7 InsightVM using the Bulk Export API"
+description = "MCP server that exports Rapid7 data with the Bulk Export API and loads it into DuckDB for SQL analysis"
 requires-python = ">=3.11"
 dependencies = [
     "requests>=2.31.0",

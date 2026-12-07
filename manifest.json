@@ -74,6 +74,14 @@
       "description": "Get summary statistics about the loaded Rapid7 vulnerability data."
     },
     {
+      "name": "get_rapid7_dashboard_card",
+      "description": "Return the numbers behind one multi-org exposure dashboard card, from fixed, tested SQL."
+    },
+    {
+      "name": "generate_rapid7_dashboard_report",
+      "description": "Build the multi-org exposure report as one HTML file from the data already loaded. Starts no export."
+    },
+    {
       "name": "list_rapid7_exports",
       "description": "List recent Rapid7 exports tracked in the system."
     },
@@ -84,6 +92,10 @@
     {
       "name": "list_rapid7_orgs",
       "description": "List the organizations configured for multi-org reporting and confirm every API key resolves."
+    },
+    {
+      "name": "open_rapid7_org_setup",
+      "description": "Open the organization setup in a terminal window on the user's computer, where the user adds, removes or checks organizations. Keys are never typed into the chat."
     },
     {
       "name": "start_rapid7_multi_org_export",

@@ -20,7 +20,8 @@ This tool exports data from Rapid7 Command Platform, via the [Rapid7 Bulk Export
 - **Natural Language Queries**: Ask questions in plain English
 - **SQL Query Execution**: Run complex SQL queries against vulnerability, asset and other data
 - **Multiple Export Types**: Vulnerabilities (with vulnerability exceptions), policies, remediations, and installed asset software
-- **Multi-Month Remediation**: Request any date range — it is split into ≤31-day windows and loaded for you in the background as a single job
+- **Multi-Month Remediation**: Request any date range. The server splits it into windows of 31 days or less and loads them in the background as a single job
+- **Multi-Org Reporting**: Export several Rapid7 organizations into one database and build one exposure report across them. See [Multi-org reporting](#multi-org-reporting)
 - **Schema Exploration**: Discover available data fields
 - **Statistics & Insights**: Get instant summaries and distributions
 - **Security Lockdown**: User queries are sandboxed — filesystem and network access disabled at the DuckDB engine level
@@ -473,6 +474,54 @@ Show me the top 10 critical vulnerabilities with known exploits
 What's the severity distribution across my cloud assets?
 ```
 
+## Multi-org reporting
+
+The Bulk Export API scopes each export to the organization that owns the API key. To report across several organizations, the server runs one export per organization and loads them all into one database. Each row keeps its `orgId`, so you can compare organizations or add them up.
+
+For a step-by-step guide in Claude Desktop, see [docs/setting-up-organizations.md](./docs/setting-up-organizations.md).
+
+### The orgs file
+
+The server reads the organizations from a JSON file. It uses the file that `RAPID7_ORGS_FILE` names. If that is not set, it uses `orgs.json` in the data directory when that file exists. If there is no orgs file, the server works with the single organization in `RAPID7_API_KEY`, as before.
+
+```json
+{
+  "orgs": [
+    {"label": "northern-retail", "key_ref": "R7_KEY_NORTHERN_RETAIL", "region": "us"},
+    {"label": "payments", "key_ref": "R7_KEY_PAYMENTS"}
+  ]
+}
+```
+
+- `label` names the organization in reports. Each label must be unique.
+- `key_ref` names where the key is, never the key itself. The server reads it from an environment variable of that name first, then from the operating system key store (macOS Keychain, Windows Credential Manager, or Secret Service on Linux).
+- `region` is optional. It falls back to `RAPID7_REGION`, then `us`.
+- The server refuses a file that holds an inline `api_key`.
+
+### The `rapid7-orgs` command
+
+`rapid7-orgs` adds, checks and removes organizations, and stores each key in the operating system key store. Run `rapid7-orgs menu` for the menu, or use `add`, `list`, `check`, `remove NAME` or `clear`. When you add a key, the command finds its region for you. It sends each region one read-only status query, and only the home region accepts the key. The query creates nothing.
+
+In Claude Desktop, ask Claude to set up your organizations. The `open_rapid7_org_setup` tool opens the menu in a terminal window. You type each key into that window, never into the chat.
+
+On a server or in Docker, there is no key store. Put each key in an environment variable, name those variables in the orgs file, and set `RAPID7_ORGS_FILE`.
+
+### Exports and the report
+
+1. `list_rapid7_orgs` confirms that every organization's key resolves.
+2. `start_rapid7_multi_org_export` starts one vulnerability export per organization in one call.
+3. `check_rapid7_multi_org_export` loads each export as it completes. Call it again until every organization is settled.
+4. `get_rapid7_org_coverage` shows which organizations are in the loaded data.
+5. `generate_rapid7_dashboard_report` writes the multi-org exposure report as one HTML file in `$DATA_DIR/reports/`.
+
+The report gives a portfolio total only when every configured organization loaded. If one is missing, the report names it and leaves out the combined figures. The `multi_org_report` prompt builds the report from data that is already loaded. `get_rapid7_dashboard_card` returns the figures behind one card.
+
+After a multi-org load, the server refreshes the CISA Known Exploited Vulnerabilities (KEV) catalogue into the database. The report matches each finding's CVE IDs against it. If the refresh fails, the load still succeeds, and the report keeps its stand-ins for KEV until a refresh succeeds.
+
+### Organization risk score
+
+After each organization's vulnerability load, the server asks the platform for that organization's risk score, from 0 to 1000. The platform supplies a score only for organizations where the feature is on. "no score available from the platform" is a normal state, not an error. `get_rapid7_org_coverage` shows which organizations have a score and gives the reason for each one that does not.
+
 ## Tool Reference
 
 ### `start_rapid7_export`
@@ -552,6 +601,30 @@ Permanently deletes both the vulnerability database and the export tracking data
 Purge all local Rapid7 data
 ```
 
+### `compact_rapid7_database`
+
+Reclaims disk space after organizations are refreshed. A refresh deletes an organization's old rows before it inserts the new ones, and DuckDB does not release those pages by itself.
+
+```
+Compact the Rapid7 database
+```
+
+### Multi-org tools
+
+These tools are for [multi-org reporting](#multi-org-reporting).
+
+| Tool | Purpose |
+|---|---|
+| `list_rapid7_orgs` | List the configured organizations and confirm that each key resolves |
+| `open_rapid7_org_setup` | Open the `rapid7-orgs` menu in a terminal window on the user's computer |
+| `start_rapid7_multi_org_export` | Start one vulnerability export per configured organization |
+| `check_rapid7_multi_org_export` | Check every organization's export, load the ones that are ready, and wait up to 90 seconds by default |
+| `get_rapid7_org_coverage` | Show which configured organizations are in the loaded data, and which have a risk score |
+| `get_rapid7_dashboard_card` | Return the figures behind one report card, from fixed SQL |
+| `generate_rapid7_dashboard_report` | Write the multi-org exposure report as one HTML file from the loaded data |
+
+The server also has one prompt, `multi_org_report`, which builds the report from the exports that are already loaded and starts no export.
+
 ## Architecture
 
 ```mermaid
@@ -615,7 +688,7 @@ Create or edit `.kiro/settings/mcp.json`:
       "env": {
         "RAPID7_API_KEY": "your-api-key-here",
         "RAPID7_REGION": "your-region",
-        "DATA_DIR": "/Users/you/.rapid7-mcp"
+        "DATA_DIR": "/Users/you/.rapid7_mcp"
       }
     }
   }
@@ -634,9 +707,11 @@ uv run pytest
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `RAPID7_API_KEY` | Yes | — | Rapid7 InsightVM API key |
-| `RAPID7_REGION` | Yes | `us` | API region: `us`, `us2`, `us3`, `eu`, `ca`, `au`, `ap` |
-| `DATA_DIR` | No | `~/.rapid7_mcp` | Directory for database files; must be writable. Manual parquet imports must be placed in `$DATA_DIR/imports/` |
+| `RAPID7_API_KEY` | Single-org | None | Rapid7 InsightVM API key. In multi-org mode each organization's key comes from its `key_ref` instead |
+| `RAPID7_REGION` | No | `us` | API region: `us`, `us2`, `us3`, `eu`, `ca`, `au`, `ap`, `me1`, `aps2` |
+| `RAPID7_ORGS_FILE` | No | `orgs.json` in the data directory, if it exists | Path to the orgs file for multi-org mode. See [Multi-org reporting](#multi-org-reporting) |
+| `DATA_DIR` | No | `~/.rapid7_mcp` | Directory for database files and the default orgs file. It must be writable. Manual Parquet imports must be placed in `$DATA_DIR/imports/` |
+| `PLUGIN_DATA` | No | None | Data directory set by a plugin host. The server uses it when `DATA_DIR` is not set |
 | `DUCKDB_MEMORY_LIMIT` | No | `4GB` | Size of DuckDB's buffer pool, e.g. `4GB`, `512MB`. This bounds the buffer pool, **not** total process memory: peak usage runs roughly 1.8x this value with `DUCKDB_THREADS=2` and up to 3.4x at the default thread count. Size it to about a third of the memory available to the container. Invalid values fall back to the default. Spill files are written to `$DATA_DIR` alongside the database |
 | `DUCKDB_THREADS` | No | CPU count | Worker threads DuckDB may use. Each carries its own buffers, so lowering this is the most effective way to cut peak memory on a large load. `2` roughly halves peak memory for about 30% more load time. Values that are not a positive integer are ignored |
 | `MCP_TRANSPORT` | No | `stdio` | Transport protocol: `stdio` or `http` |
@@ -644,5 +719,6 @@ uv run pytest
 | `MCP_PORT` | No | `8000` | HTTP port (only when `MCP_TRANSPORT=http`) |
 | `MCP_AUTH_JWKS_URI` | With `http` | — | Identity provider's JWKS endpoint. The HTTP transport refuses to start until this, `MCP_AUTH_ISSUER` and `MCP_AUTH_AUDIENCE` are set. See [docs/authentication.md](./docs/authentication.md) |
 | `MCP_AUTH_ISSUER` | With `http` | — | Token issuer; comma-separate to accept several |
-| `MCP_AUTH_AUDIENCE` | With `http` | — | Audience this server is registered as |
+| `MCP_AUTH_AUDIENCE` | With `http` | None | Audience this server is registered as |
+| `MCP_AUTH_WRITE_SCOPE` | No | `rapid7.write` | Scope a token must carry to call a write tool on the HTTP transport. See [docs/authentication.md](./docs/authentication.md) |
 | `DUCKDB_QUERY_TIMEOUT_SECONDS` | No | no limit | Cancel a query that runs longer than this many seconds. Useful when a client enforces its own tool-call budget |
