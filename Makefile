@@ -106,8 +106,6 @@ local-multi-org-test: ## Run live multi-org fan-out test (requires RAPID7_ORGS_F
 		echo ""; \
 		echo "Each key_ref resolves from the environment, then the macOS Keychain:"; \
 		echo "  security add-generic-password -s R7_KEY_LAB_A -a rapid7 -w '<key>'"; \
-		echo ""; \
-		echo "See docs/multi-org-demo.md."; \
 		exit 1; \
 	fi
 	@echo "Running live multi-org fan-out against Rapid7 API (orgs file: $$RAPID7_ORGS_FILE)..."
