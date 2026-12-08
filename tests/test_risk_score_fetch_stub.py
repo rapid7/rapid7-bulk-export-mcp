@@ -16,8 +16,11 @@ def test_an_orchestrated_load_makes_no_risk_score_request(platform, monkeypatch)
 
     _load_one_org("japan")
     deadline = time.time() + 30
-    while time.time() < deadline and "ORG-JP" not in mcp_server.db.get_org_risk_scores():
+    scores = {}
+    while time.time() < deadline and "ORG-JP" not in scores:
+        with mcp_server._db_lock:
+            scores = mcp_server.db.get_org_risk_scores()
         time.sleep(0.1)
 
     assert requests_made == []
-    assert mcp_server.db.get_org_risk_scores()["ORG-JP"].status == rs.NOT_ENABLED
+    assert scores["ORG-JP"].status == rs.NOT_ENABLED
