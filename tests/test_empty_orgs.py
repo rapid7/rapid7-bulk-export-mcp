@@ -136,7 +136,7 @@ def test_loading_zero_rows_does_not_read_as_a_plain_success(platform):
     mcp_server.download_rapid7_export(export_id="export-europe", export_type="vulnerability")
     deadline = time.time() + 30
     text = ""
-    while time.time() < deadline and "loaded" not in text:
+    while time.time() < deadline and "loaded successfully" not in text:
         text = mcp_server.check_rapid7_export_status(export_id="export-europe")
         time.sleep(0.2)
 

@@ -139,7 +139,8 @@ def _load_all_orgs(timeout=30.0):
 
 def _counts_by_org():
     try:
-        rows = mcp_server.db.query('SELECT "orgId" AS org_id, COUNT(*) AS c FROM vulnerabilities GROUP BY "orgId"')
+        with mcp_server._db_lock:
+            rows = mcp_server.db.query('SELECT "orgId" AS org_id, COUNT(*) AS c FROM vulnerabilities GROUP BY "orgId"')
     except ValueError:
         # The table only exists once the first load has run, and callers poll from
         # before that point.
