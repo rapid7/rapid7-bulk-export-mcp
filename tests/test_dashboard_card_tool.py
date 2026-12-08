@@ -20,6 +20,7 @@ def _utc(when):
 def loaded(tmp_path, monkeypatch):
     database = _load(tmp_path)
     monkeypatch.setattr(mcp_server, "db", database)
+    monkeypatch.setattr(mcp_server, "_DATA_DIR", tmp_path)
     monkeypatch.setattr(mcp_server, "_AWAITING_FIRST_REFRESH", False)
     yield database
     database.close()
