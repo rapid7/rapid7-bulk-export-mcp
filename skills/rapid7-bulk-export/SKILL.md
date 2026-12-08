@@ -1,7 +1,7 @@
 ---
 name: Rapid7 Bulk Export Analysis Expert
 description: Expert analysis of Rapid7 InsightVM data exported via Bulk Export API with strict MCP requirements
-version: 0.8.0
+version: 0.9.0
 author: Rapid7 Bulk Export MCP Tool
 tags: [security, vulnerabilities, rapid7, insightvm, bulk-export, analysis, policy, remediation]
 ---
@@ -25,7 +25,11 @@ This skill ONLY works with the Rapid7 MCP server. You must:
    - `check_rapid7_export_status(export_id)` - Check progress once (instant, non-blocking). Reports the platform export status, the local download/load progress, or a remediation job's per-window progress. Accepts an export id or a remediation job id.
    - `download_rapid7_export(export_id, export_type)` - Start downloading a completed export and loading it in the background; poll `check_rapid7_export_status(export_id)` until it reports the load is complete. (Not used for `remediation` — that is loaded by the job started in `start_rapid7_export`.)
    - `query_rapid7(sql)` - Execute SQL queries against all tables
+   - `get_rapid7_dashboard_card(card)` - Fixed, tested numbers for one multi-org dashboard card
+   - `generate_rapid7_dashboard_report()` - Write every dashboard card to one HTML report file and return its path
    - `get_rapid7_schema()` - View table schemas for all tables
+   - `open_rapid7_org_setup()` - Open a terminal window on the user's computer, where the user adds, removes or checks the organizations for multi-org reporting
+   - `compact_rapid7_database()` - Reclaim disk space after organizations are refreshed
 
 2. **Check data availability FIRST** - Before ANY analysis:
    ```
@@ -57,7 +61,192 @@ The data comes from Rapid7 InsightVM's Bulk Export API, which exports four types
 - **Database tables**: Data is loaded into six tables: `assets`, `vulnerabilities`, `vulnerability_exceptions`, `policies`, `vulnerability_remediation`, and `asset_software`
 - **Export tracking**: The system tracks exports by type in `rapid7_bulk_export_tracking.db` to avoid redundant downloads
 
+## Multi-Organization Reporting
+
+Use this section INSTEAD of the single-org workflow below whenever the user asks about
+more than one organization: a portfolio view, comparing organizations, totals "across
+all orgs", or reporting for a customer that splits its estate across organizations.
+
+The platform scopes every export to the single organization in the calling token. There
+is no request that returns several organizations, and a platform admin token does not
+change that. So a portfolio view is one export per organization, each downloaded and
+unioned locally on the `orgId` column. Every organization needs its own organization
+API key, listed in the file named by `RAPID7_ORGS_FILE`.
+
+If no organizations are set up, or the user wants to add, remove or check one, call
+`open_rapid7_org_setup()`. It opens a terminal window on the user's computer, and the user
+types each key into that window. Never ask for a key in the chat. On a hosted server the
+tool cannot open a window, so tell the user to run the `rapid7-orgs` command on the
+computer that runs the server. `rapid7-orgs` manages the orgs file: `rapid7-orgs` adds
+organizations, and `rapid7-orgs list`, `check`, `remove` and `clear` do the rest. The orgs
+file holds names and regions only, never a key. For the full setup, see
+[Setting up organizations](https://github.com/rapid7/rapid7-bulk-export-mcp/blob/main/docs/setting-up-organizations.md).
+
+Steps 1 to 3 export new data and need every organization's key. If the user only wants
+the dashboard or answers from data that is already loaded, skip them and start at step 4.
+Coverage needs no keys, so a server that holds none can still check and report.
+
+```
+1. list_rapid7_orgs()
+   → Confirms every configured organization's key resolves. If it reports a problem,
+     STOP and tell the user. Do not start exports with a broken org list.
+
+2. start_rapid7_multi_org_export()
+   → Starts one vulnerability export per organization in a single call. Exports from
+     today are reused, not duplicated.
+
+3. check_rapid7_multi_org_export()
+   → Each call waits up to about 90 seconds for outstanding work before it answers,
+     so call it again as soon as it returns. Do not add your own wait. Each
+     organization downloads and loads as it completes. Stop when it reports
+     "Loaded: <n>" with none in progress.
+   → After a refresh has finished loading, call compact_rapid7_database() once to
+     reclaim disk space. A first load into an empty database does not need it.
+
+4. get_rapid7_org_coverage()
+   → MANDATORY before you state any portfolio number. It compares the organizations
+     configured against the distinct orgIds actually loaded. If it warns of a
+     shortfall, report that to the user and do NOT present the totals as complete —
+     a missing organization reads as a fall in the numbers, not as an error.
+
+5. For the multi-org dashboard, call get_rapid7_dashboard_card(card) once per card:
+   portfolio_summary, org_risk_distribution, new_vulnerabilities,
+   remediated_vulnerabilities, unresolved_age_severity, org_comparison.
+   → Use only these numbers on the dashboard. Do NOT write your own SQL for them:
+     the cards are fixed, tested queries, and ad hoc SQL can apply different rules.
+     State each card's description, definition, data date (as_of), and organizations on the card.
+   → If step 4 warned that an organization is missing, show per-organization figures
+     only and leave out every portfolio total.
+   → For the report as a document, call generate_rapid7_dashboard_report() instead.
+     The server checks coverage, runs every card, writes one HTML file, and opens it in
+     the default browser when it runs locally. Otherwise give the user the clickable
+     link on its "Open it" line. Do not retype its figures.
+
+6. For other questions, analyse with query_rapid7(), grouping or filtering by "orgId",
+   and label those answers as ad hoc rather than as dashboard figures. If a question
+   needs a figure from "Figures the export cannot supply" below, warn first.
+```
+
+Rules that matter for correctness:
+
+- **Always GROUP BY `"orgId"`** for per-organization figures, and always say how many
+  organizations a total covers.
+- **Only `vulnerability` can be exported per organization today.** Policy exports carry
+  shared content rows with a NULL `orgId` that cannot be attributed to a tenant, so
+  they would duplicate once per organization; the tool refuses them per org. Remediation
+  loads additively across date windows, which conflicts with per-organization replace.
+- **Never compute totals yourself.** Write SQL and let the database count, so the
+  figures are reproducible.
+- **`orgId` is a UUID, not a name.** The export carries no organization name. Map it to
+  the labels from `list_rapid7_orgs()` when presenting results, and say which label
+  belongs to which `orgId` if it is not obvious.
+- **If one organization fails to load**, name it. Retry just that one with
+  `download_rapid7_export(export_id=...)`.
+
+The export also lacks some figures a multi-org report would want. See the next section.
+
+## Figures the export cannot supply
+
+Some aggregations a user may ask for are not in the Rapid7 export. When a request needs
+one, warn the user **before** you answer, even if they did not ask whether it exists. Say
+which figure is missing and why. Never approximate it in silence. If you offer a stand-in,
+name it as a stand-in, every time you show it.
+
+Never in the export, in any mode:
+
+- **CISA KEV** (known exploited vulnerabilities). No export carries a KEV flag, and
+  `hasExploits` means a known exploit exists, which is not the same thing. In multi-org
+  mode the dashboard cards match findings to CISA's KEV catalogue when one is stored, and
+  name the catalogue's version: use those card figures. When a card's KEV figures are
+  null, or for any question outside the cards, warn that KEV is not available, and never
+  derive it from `hasExploits`.
+- **The 0 to 1000 organisation risk score, as a column.** No export table carries it.
+  `assets.riskScore` is per asset, has no fixed upper limit, and is not the organisation
+  score. `vulnerabilities.riskScore` is content level and the same for every
+  organization. In multi-org mode the server
+  fetches the score itself: see "Organisation risk score" below.
+- **Trends, deltas and history.** Each export is one snapshot of what is open now, so
+  it holds no trends and there is no earlier value to compare with, and a finding
+  remediated before the export has no row at all. The data supports only these time-based answers: findings carry
+  `firstFoundTimestamp` and `reintroducedTimestamp`, and the remediation export carries
+  dates for the range it covers. Say which of these an answer uses.
+- **Assessment coverage**, without the assessed-asset dataset, which this tool does not
+  expose yet.
+
+Not available per organization in multi-org mode:
+
+- **Remediated counts, MTTR (mean time to remediate) and close rates.** The remediation
+  export cannot be scoped to one organization. In a single-organization setup the
+  `vulnerability_remediation` table does supply these, so answer from it as usual.
+
+## Organisation risk score
+
+In multi-org mode the server fetches each organisation's own 0 to 1000 risk score right
+after that organisation's vulnerability data loads, and stores it in the data database.
+It does this only in multi-org mode, never in single-organisation mode. The score is the
+platform's organisation risk score. It is not in the export tables. It needs three things:
+
+- A service that supports it. Otherwise the reason is "this region's service does not
+  offer it yet".
+- A key that may read it. An Organization API key always can. A User key can only if the
+  user is a platform administrator. Any other User key is refused, and shows as
+  "refused: check the key and the region". Use an Organization API key to be safe.
+- The `org-risk-score` feature. The service owners must enable it for each organisation.
+
+A score is current only if it was fetched at or after that organisation's data was loaded.
+
+In the report, when at least one organisation has a current score, the risk distribution
+card plots the stored scores on a fixed 0 to 1000 axis. It does not plot an organisation
+without a current score, and it lists that organisation with its reason. The median and the
+"highest" label appear only when every organisation has a current score. Until then the
+card says not to compare scores across organisations. The comparison
+table shows the stored score and sorts an organisation without one last. The mean asset
+risk score is a stand-in, used only when no organisation has a current score.
+
+`get_rapid7_org_coverage()` prints "Risk score available for N of M organisations." for
+the configured organisations. When the report shows stored scores, its risk distribution
+card prints the same line for the loaded organisations. Each organisation shows its score
+or one of these reasons:
+
+- "no score available from the platform": the service answered, but the platform has no
+  score for the organisation. It may stay empty for an organisation that has data.
+- "not enabled for this organisation": the feature is off for it.
+- "refused: check the key and the region": the key cannot read the score.
+- "service unavailable, try again later"
+- "this region's service does not offer it yet"
+- "the service sent a value that could not be used": the answer had no score, or a value
+  that is not a whole number from 0 to 1000.
+- "not fetched yet, check again in a moment": the data loaded, and the fetch has not
+  finished yet.
+- "no data loaded today, so no score was fetched"
+- "no score recorded for this label, see the server log"
+- "the stored score is older than the loaded data, reload this organisation's data to
+  fetch it again"
+- "loaded with no findings, so no score was fetched"
+- "the export was empty today, so no score was fetched and its figures are from the earlier
+  load": the organisation's earlier rows are kept, and coverage and the report name the
+  date of that load. Say the figures are not from today.
+
+When the user asks about an organisation's risk score:
+
+1. Never compute or estimate an organisation risk score from asset scores, and never
+   derive it from `assets.riskScore`.
+2. Always call `get_rapid7_org_coverage()` first. Quote its "N of M" line and each reason.
+3. If an organisation shows "refused: check the key and the region", say the service
+   refused this key. Advise an Organization API key for that organisation, and check that
+   its region is correct.
+4. If an organisation shows "not enabled for this organisation", say the service owners
+   must enable the feature for that organisation.
+5. Never compare scores across organisations until every organisation has one.
+
+In a single-organisation setup the server does not fetch the score. The organisation
+score comes only from multi-org mode, where the platform provides it. Say it is not
+available, and do not offer a substitute.
+
 ## Workflow - INTELLIGENT DATA LOADING
+
+Use this for a single organization. For more than one, use the multi-organization
+section above.
 
 ### Step 1: Check Data Availability
 ```
@@ -157,7 +346,7 @@ The `assets` table contains core asset identification and metadata. Each row rep
 - `osDescription` (String) - Full OS description
 
 **Risk and Organization:**
-- `riskScore` (Double) - Asset risk score (scale: 1–1000; legacy — deprecated as of Jan 2026, use riskScoreV2_0 instead)
+- `riskScore` (Double) - Asset risk score (no fixed upper limit; not the organisation risk score; legacy, deprecated as of Jan 2026, use riskScoreV2_0 instead)
 - `sites` (List) - Array of sites the asset belongs to
 - `assetGroups` (List) - Asset groups
 - `tags` (List) - Tags with name and tagType
@@ -377,7 +566,6 @@ The `asset_software` table contains the installed software inventory for all IVM
 - Identify high-risk assets using riskScore
 - Correlate asset risk with vulnerability counts
 - Prioritize remediation by asset criticality
-- Track risk trends over time
 
 ### Vulnerability Analysis
 
@@ -395,10 +583,10 @@ Use EPSS (Exploit Prediction Scoring System) metrics:
 - `epsspercentile` - Percentile ranking compared to all CVEs
 - Combine with hasExploits for comprehensive threat assessment
 
-#### 3. Trend Analysis
+#### 3. Timeline Analysis
 - Track vulnerability discovery over time using firstFoundTimestamp
 - Identify reintroduced vulnerabilities (reintroducedTimestamp)
-- Monitor remediation progress
+- Monitor remediation progress with the `vulnerability_remediation` table
 - Analyze patterns in affected assets
 
 #### 4. Asset-Centric View
@@ -432,7 +620,7 @@ Use EPSS (Exploit Prediction Scoring System) metrics:
 #### 1. Benchmark Compliance
 - Summarize pass/fail rates by benchmark (benchmarkTitle)
 - Compare compliance across profiles (profileTitle)
-- Track compliance trends using lastAssessmentTimestamp
+- Find stale assessments using lastAssessmentTimestamp (the table holds the latest result only, not a history)
 - Identify benchmarks with the lowest compliance rates
 
 #### 2. Rule Failure Analysis
@@ -1081,7 +1269,7 @@ The MCP server can run locally (stdio) or as a remote HTTP service. When it runs
 9. **Consider performance** - Common filter columns: vulnId, assetId, severity, cvssV3Score, hasExploits, hostName, ip, finalStatus, source, cveId
 10. **Leverage EPSS scores** - Use epssscore and epsspercentile for data-driven prioritization (available in both vulnerabilities and vulnerability_remediation tables)
 11. **Check for reintroductions** - Monitor reintroducedTimestamp in both vulnerabilities and vulnerability_remediation tables to catch recurring issues
-12. **Use risk scores wisely** - Use riskScoreV2_0 (Active Risk); legacy riskScore is deprecated as of Jan 2026. Both use a 1–1000 scale; if a raw value exceeds 1000, display it as 1000
+12. **Use risk scores wisely** - Use riskScoreV2_0 (Active Risk); legacy riskScore is deprecated as of Jan 2026. riskScoreV2_0 uses a 1 to 1000 scale; if a raw value exceeds 1000, display it as 1000. The asset `riskScore` has no fixed upper limit. Neither is the organisation risk score
 13. **Combine metrics** - Use CVSS, EPSS, severity, and hasExploits together for best prioritization
 14. **Asset-first analysis** - Start with asset queries to understand your environment before diving into vulnerabilities or policies
 15. **Cloud awareness** - Use cloud identifiers (awsInstanceId, azureResourceId, gcpObjectId) to segment analysis by provider
@@ -1172,7 +1360,7 @@ If data seems stale:
 - **Use all six tables**: Join `assets`, `vulnerabilities`, `vulnerability_exceptions`, `policies`, `vulnerability_remediation`, and `asset_software` tables for comprehensive analysis
 - **Prioritize by risk**: Combine cvssV3Score, severity, hasExploits, and epssscore for comprehensive risk assessment
 - **Consider context**: Asset criticality (from tags, assetGroups, riskScore) matters more than raw vulnerability count
-- **Track trends**: Compare current state to historical data using temporal fields
+- **Time-based answers**: The export is a snapshot with no history. Use firstFoundTimestamp, reintroducedTimestamp and the remediation dates, and say which one an answer uses
 - **Validate remediation**: Check reintroducedTimestamp to ensure vulnerabilities stay fixed
 - **Correlate data**: Link vulnerabilities to assets using assetId, then to cloud resources via awsInstanceId, azureResourceId, or gcpObjectId
 - **Use EPSS wisely**: High EPSS scores indicate active exploitation attempts - prioritize these even if CVSS is moderate
@@ -1181,6 +1369,6 @@ If data seems stale:
 - **Compliance focus**: Use pciCompliant and pciSeverity for PCI DSS compliance tracking; use the `policies` table for CIS and other benchmark compliance
 - **Asset risk correlation**: Compare asset riskScore with vulnerability counts to identify discrepancies
 - **Clean asset identification**: Find assets without vulnerabilities to understand your security baseline
-- **Policy compliance trends**: Track pass/fail rates over time using lastAssessmentTimestamp in the policies table
+- **Policy assessment age**: Use lastAssessmentTimestamp in the policies table to find stale assessments. The table holds the latest result only, so it has no pass/fail history
 - **Remediation MTTR**: Calculate mean time to remediate using firstFoundTimestamp and lastRemoved in the vulnerability_remediation table
 - **Agent vs scan coverage**: Compare policy results from agent and scan sources to identify assessment gaps

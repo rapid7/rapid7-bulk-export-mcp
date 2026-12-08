@@ -4,12 +4,11 @@ build-backend = "hatchling.build"
 
 [project]
 name = "rapid7-vulnerability-export"
-version = "0.8.0"
-description = "Python script to export vulnerability data from Rapid7 InsightVM using the Bulk Export API"
+version = "0.9.0"
+description = "MCP server that exports Rapid7 data with the Bulk Export API and loads it into DuckDB for SQL analysis"
 requires-python = ">=3.11"
 dependencies = [
     "requests>=2.31.0",
-    "pyarrow>=12.0.0",
     "duckdb>=0.9.0",
     "fastmcp>=3.4.4",
     "mcp>=1.28.1",
@@ -20,21 +19,15 @@ dependencies = [
     "starlette>=1.3.1",
     "pydantic-settings>=2.14.2",
     "idna>=3.15",
+    "keyring>=25.7.0",
     "azure-storage-blob>=12.19.0",
     "azure-identity>=1.16.0",
-]
-
-[project.optional-dependencies]
-dev = [
-    "pytest>=7.4.0",
-    "hypothesis>=6.82.0",
-    "responses>=0.23.0",
-    "ruff>=0.14.0",
 ]
 
 [project.scripts]
 rapid7-mcp-server = "src.mcp_server:main"
 rapid7-refresh = "src.cli:main"
+rapid7-orgs = "src.orgs_cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src"]
@@ -42,7 +35,7 @@ packages = ["src"]
 [dependency-groups]
 dev = [
     "pytest>=7.4.0",
-    "hypothesis>=6.82.0",
+    "pyarrow>=12.0.0",
     "responses>=0.23.0",
     "ruff>=0.14.0",
     "bandit>=1.9.4",
@@ -60,14 +53,8 @@ addopts = [
     "--tb=short",
 ]
 markers = [
-    "property: Property-based tests using hypothesis",
-    "unit: Unit tests for specific functionality",
-    "integration: Integration tests for complete workflows",
     "live: End-to-end tests against the real Rapid7 API (requires RAPID7_API_KEY)",
 ]
-
-[tool.hypothesis]
-max_examples = 100
 
 [tool.ruff]
 target-version = "py311"

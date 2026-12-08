@@ -57,21 +57,11 @@ The skill provides:
 - ✅ Best practices and tips
 - ❌ Does NOT execute queries (see MCP server for that)
 
-## Skill-Only vs Full MCP Setup
+## The MCP server is required
 
-### Skill Only (This Package)
-- **What you get**: AI guidance and query suggestions
-- **What you need**: Just copy the .md file
-- **Queries**: You execute manually
-- **Best for**: Learning, getting suggestions, understanding patterns
+The skill works only with the Rapid7 Bulk Export MCP server. The skill gives the AI the domain knowledge, and the MCP server runs the exports and the queries. If the MCP server is not available, the skill tells the AI to stop and ask you to install and configure it. It does not give analysis without the server.
 
-### With MCP Server (Full Package)
-- **What you get**: AI can actually query your database
-- **What you need**: Install full package + configure MCP
-- **Queries**: AI executes automatically
-- **Best for**: Interactive analysis, automated insights
-
-See the [full package documentation](https://github.com/yourusername/rapid7-vulnerability-export) for MCP server setup.
+See the [full package documentation](https://github.com/rapid7/rapid7-bulk-export-mcp) for MCP server setup.
 
 ## Example Usage
 
@@ -136,12 +126,7 @@ AI: For effective vulnerability remediation prioritization, consider:
 
 ## Limitations
 
-This skill provides knowledge but cannot:
-- Execute queries against your database
-- Access your actual vulnerability data
-- Automatically analyze your specific environment
-
-For those capabilities, install the full package with MCP server support.
+The skill cannot run queries or read your data by itself. The MCP server does that, so install the full package with MCP server support before you use the skill.
 
 ## Updating
 

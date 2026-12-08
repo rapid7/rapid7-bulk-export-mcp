@@ -1,5 +1,69 @@
 # Changelog
 
+## 0.9.0
+
+### Added
+
+- **Multi-org reporting.** An orgs file lists several organizations, and the server
+  exports each one with its own key into one database. The server uses the file that
+  `RAPID7_ORGS_FILE` names, else `orgs.json` in the data directory. Each entry has a
+  `label`, a `key_ref` and an optional `region`. A `key_ref` names an environment variable
+  or a key store entry, never the key. With no orgs file, single-org mode is unchanged.
+  See [docs/setting-up-organizations.md](docs/setting-up-organizations.md).
+- **`rapid7-orgs` command.** It adds, lists, checks, removes and clears organizations, and
+  has a menu. It stores keys in the macOS Keychain, Windows Credential Manager or Linux
+  Secret Service. It finds the region of each key with one read-only query per region.
+- **Multi-org tools.** `list_rapid7_orgs`, `open_rapid7_org_setup`,
+  `start_rapid7_multi_org_export`, `check_rapid7_multi_org_export` and
+  `get_rapid7_org_coverage`. An org-scoped load replaces only that organization's rows.
+- **Multi-org exposure report.** `generate_rapid7_dashboard_report` writes one HTML file
+  with inline SVG charts and opens it in the browser. `get_rapid7_dashboard_card` returns
+  the figures behind one card from fixed SQL. The `multi_org_report` prompt builds the
+  report from data already loaded. When an organization is missing, the report names it
+  and leaves out the combined figures.
+- **CISA KEV catalogue.** The server refreshes the catalogue after each multi-org load,
+  and the report counts findings in it. A failed refresh never fails the load.
+- **Organisation risk score.** After each organization's vulnerability load, the server
+  stores the platform's 0 to 1000 risk score for that organization. The platform supplies
+  it only where the feature is on, so "no score available from the platform" is a normal
+  state. `get_rapid7_org_coverage` gives the reason for each organization with no score.
+- **`compact_rapid7_database` tool.** It reclaims disk space after org-scoped refreshes.
+- **`me1` and `aps2` regions.**
+- **`RAPID7_API_KEY` is optional when an orgs file is in use.**
+
+### Changed
+
+- **Nine tools now need the write scope on the HTTP transport.** The new
+  `generate_rapid7_dashboard_report`, `open_rapid7_org_setup`,
+  `start_rapid7_multi_org_export`, `check_rapid7_multi_org_export` and
+  `compact_rapid7_database` join the four write tools from 0.7.0. Gating is inert on stdio.
+- **A region that is down fails fast.** The export names the region, and a multi-org poll
+  goes ahead for the other organizations.
+
+### Security
+
+- **Every org key is redacted from error text, and keys stay off signed URLs.**
+- **The orgs file refuses an inline `api_key`.**
+
+## 0.8.0
+
+### Breaking
+
+- **Python 3.11 or newer is required.** The fixed `dnspython` and `pyarrow` releases need
+  Python 3.11. The Docker image already runs Python 3.12.
+
+### Security
+
+- Upgraded `dnspython` to 2.9.2, `pydantic` to 2.14.4, `pyarrow` to 26.0.1 and
+  `opentelemetry-api` to 1.45.2 to fix known vulnerabilities.
+
+## 0.7.1
+
+### Security
+
+- Upgraded `authlib` to 1.9.1 and `joserfc` to 1.7.7 to fix JWS signature verification
+  bypasses, and `fastmcp` to 3.4.10.
+
 ## 0.7.0
 
 ### Breaking

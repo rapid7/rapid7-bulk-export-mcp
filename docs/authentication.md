@@ -182,20 +182,28 @@ Because the endpoint serves a shared dataset with **no per-user data filtering**
 one authorisation control that must hold is keeping ordinary callers off the
 expensive and destructive operations. The tools are split into two classes.
 
-**Write tools** — tagged and gated behind the write scope:
+**Write tools**, tagged `write` and gated behind the write scope:
 
-- `start_rapid7_export` — triggers a new bulk export on the Rapid7 platform.
-- `download_rapid7_export` — downloads an export and loads it into the local database.
-- `load_rapid7_parquet` — loads a Parquet file into the local database.
-- `purge_rapid7_data` — permanently deletes all local Rapid7 data.
+- `start_rapid7_export`: triggers a new bulk export on the Rapid7 platform.
+- `download_rapid7_export`: downloads an export and loads it into the local database.
+- `load_rapid7_parquet`: loads a Parquet file into the local database.
+- `purge_rapid7_data`: permanently deletes all local Rapid7 data.
+- `compact_rapid7_database`: reclaims disk space in the local database.
+- `start_rapid7_multi_org_export`: triggers one bulk export per configured organization.
+- `check_rapid7_multi_org_export`: checks those exports and loads each one that is ready.
+- `generate_rapid7_dashboard_report`: writes the multi-org report as an HTML file.
+- `open_rapid7_org_setup`: opens the organization setup in a terminal window.
 
-**Read tools** — open to any authenticated caller, no extra scope:
+**Read tools**, open to any authenticated caller with no extra scope:
 
 - `query_rapid7`
 - `get_rapid7_schema`
 - `get_rapid7_stats`
 - `list_rapid7_exports`
 - `check_rapid7_export_status`
+- `get_rapid7_dashboard_card`
+- `get_rapid7_org_coverage`
+- `list_rapid7_orgs`
 
 A caller whose token does not carry the write scope can use every read tool but is
 refused on every write tool. A caller whose token carries it can use both.

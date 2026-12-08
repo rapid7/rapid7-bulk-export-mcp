@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en" data-rds-mode="dark"><head><meta charset="utf-8">
+<title>Multi-Org Exposure Dashboard</title>
+<style>/* Inter, copyright The Inter Project Authors, SIL Open Font License 1.1 */
+@font-face{font-family:"Inter";font-style:normal;font-weight:400;font-display:swap;src:url(data:font/woff2;sha256,f011d7daa4fc8148dd4cb766d2b53317bc1f728b986c041730e4dd6e2638a644) format("woff2");}
+@font-face{font-family:"Inter";font-style:normal;font-weight:500;font-display:swap;src:url(data:font/woff2;sha256,99858889acaeeb8dffc1e1dad6ad22db06949bcc66fb499b65057ba5520ca6de) format("woff2");}
+
+:root {
+  --rds-bg-default: #181d1f; --rds-bg-paper: #242b2e; --rds-bg-subtle: rgba(248,250,250,0.04);
+  --rds-divider: rgba(248,250,250,0.12);
+  --rds-text-primary: #ffffff; --rds-text-secondary: rgba(248,250,250,0.66);
+  --rds-text-tertiary: rgba(248,250,250,0.4);
+  --rds-brand-accent: #e85e25;
+  --rds-status-critical: #ee414f; --rds-status-high: #ff903d; --rds-status-medium: #ffb800;
+  --rds-status-low: #78a3c6; --rds-status-healthy: #4edaca;
+  --rds-fs-display2: 20px; --rds-fs-h4: 16px; --rds-fs-body1: 14px; --rds-fs-subtitle1: 13px;
+  --rds-fs-body2: 12px; --rds-fs-overline: 11px;
+  --rds-font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  --rds-font-code: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+* { box-sizing: border-box; }
+body { font-family: var(--rds-font-body); font-size: var(--rds-fs-body1); color: var(--rds-text-primary);
+  background: var(--rds-bg-default); padding: 32px; line-height: 1.6; margin: 0; }
+.wrap { max-width: 1120px; margin: 0 auto; }
+.topbar { margin: 0 0 20px; }
+.topbar svg { height: 22px; width: auto; color: var(--rds-text-primary); display: block; }
+h1 { font-size: var(--rds-fs-display2); font-weight: 500; margin: 0 0 4px; letter-spacing: -0.2px; }
+h3 { font-size: var(--rds-fs-body2); font-weight: 500; color: var(--rds-text-secondary); margin: 14px 0 6px; }
+.sub { font-size: var(--rds-fs-subtitle1); color: var(--rds-text-secondary); margin: 0 0 12px; }
+.strip { background: var(--rds-bg-subtle); border-radius: 8px; padding: 9px 14px;
+  font-size: var(--rds-fs-subtitle1); color: var(--rds-text-secondary); margin-bottom: 14px; }
+.strip.warning { border-left: 3px solid var(--rds-status-critical); color: var(--rds-text-primary); }
+.card { background: var(--rds-bg-paper); border: 1px solid var(--rds-divider); border-radius: 10px;
+  padding: 14px 16px; margin-bottom: 16px; }
+.sec { font-size: var(--rds-fs-body2); color: var(--rds-text-secondary); font-weight: 500; margin: 0 0 10px; }
+.hint { font-size: var(--rds-fs-overline); color: var(--rds-text-tertiary); margin: 0 0 8px; }
+.inlinenote { font-size: var(--rds-fs-overline); color: var(--rds-text-tertiary); margin-top: 6px; line-height: 1.5; }
+.tiles { display: flex; gap: 12px; flex-wrap: wrap; }
+.tile { flex: 1 1 0; min-width: 140px; background: var(--rds-bg-subtle); border-radius: 8px; padding: 12px; }
+.tile .k { font-size: var(--rds-fs-overline); color: var(--rds-text-secondary); }
+.tile .v { font-size: var(--rds-fs-display2); font-weight: 500; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.tile .n { font-size: var(--rds-fs-overline); color: var(--rds-text-tertiary); margin-top: 2px; }
+.scroll { overflow-x: auto; }
+table.cmp { width: 100%; border-collapse: collapse; font-size: var(--rds-fs-body2); }
+table.cmp th, table.cmp td { padding: 6px 8px; border-bottom: 1px solid var(--rds-divider); text-align: left; }
+table.cmp thead th { font-weight: 500; color: var(--rds-text-secondary); font-size: var(--rds-fs-overline); }
+table.cmp .n { text-align: right; font-variant-numeric: tabular-nums; }
+table.mx { width: 100%; max-width: 660px; table-layout: fixed; border-spacing: 2px; border-collapse: separate;
+  font-size: var(--rds-fs-body2); font-variant-numeric: tabular-nums; }
+table.mx th { font-weight: 500; color: var(--rds-text-secondary); font-size: var(--rds-fs-overline);
+  text-align: center; padding: 2px; }
+table.mx th.rh { width: 24%; }
+table.mx td { text-align: center; padding: 8px 2px; border-radius: 4px; }
+table.mx th .range { display: block; font-weight: 400; font-size: 10px; color: var(--rds-text-tertiary); }
+.headline { margin: 0 0 10px; font-size: 13px; }
+.scope { margin: -4px 0 10px; font-size: var(--rds-fs-overline); color: var(--rds-status-high); }
+.headline .lab { color: var(--rds-text-secondary); font-size: 13px; font-weight: 400; margin: 0; }
+.headline strong { font-weight: 500; margin-left: 6px; }
+table.mx td.rl { background: none; text-align: right; padding-right: 8px; color: var(--rds-text-secondary);
+  font-size: var(--rds-fs-overline); }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 6px 0 4px; }
+.legend span { font-size: var(--rds-fs-overline); color: var(--rds-text-secondary);
+  display: inline-flex; align-items: center; gap: 5px; }
+.legend i { width: 14px; height: 2.5px; border-radius: 2px; display: inline-block; }
+details { margin-top: 6px; }
+details.about { margin-top: 10px; }
+summary { font-size: var(--rds-fs-overline); color: var(--rds-text-secondary); cursor: pointer; }
+.chart { position: relative; }
+.chart .pt { cursor: pointer; }
+.chart .series:not(.marked) .mk { opacity: 0; }
+.chart:not(.focusing) .series:not(.lead) .ln { opacity: 0.9; }
+.chart.focusing .ln { opacity: 0.15; }
+.chart.focusing .mk { opacity: 0; }
+.chart.focusing .series.focus .ln { opacity: 1; stroke-width: 3.2; }
+.chart.focusing .series.focus.marked .mk { opacity: 1; }
+.chart .mk.on { opacity: 1; }
+.chart .legend span { cursor: pointer; }
+.chart .legend span.selected { color: var(--rds-text-primary); }
+.chart.filtering g.series:not(.focus) { display: none; }
+.chart.focusing .legend span:not(.focus) { opacity: 0.4; }
+#tip { position: fixed; display: none; pointer-events: none; z-index: 10; white-space: nowrap;
+  background: #ffffff; color: #181d1f; border-radius: 4px; padding: 8px 10px; font-size: 12px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.4); }
+#tip .tip-heading { color: #5b676c; font-size: 11px; margin-bottom: 3px; }
+#tip .tip-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 1px; }
+</style></head><body><div class="wrap">
+<div class="topbar"><svg viewBox="0 0 120 20" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Rapid7"><g clip-path="url(#r7logo)"><path fill-rule="evenodd" clip-rule="evenodd" d="M13.4209 0C17.8412 0.000133238 20.3767 2.4002 20.377 5.67188C20.377 9.23606 18.0213 12.218 14.2891 12.7998L17.4062 20H12.3926L9.48047 13.1279H6.53906L5.02148 20H0L4.41602 0H13.4209ZM7.46289 8.94531H12.333C14.2541 8.9453 15.377 7.67214 15.377 6.14551C15.3767 4.98119 14.507 4.18166 13.0215 4.18164H8.51465L7.46289 8.94531Z" fill="currentColor"/><path fill-rule="evenodd" clip-rule="evenodd" d="M41.7793 20H36.7705L36.04 16.6885L26.7549 16.6836L24.8047 20H19.7939L31.4551 0H37.3857L41.7793 20ZM29.1904 12.5098H35.1172L33.4893 5.13867L29.1904 12.5098Z" fill="currentColor"/><path fill-rule="evenodd" clip-rule="evenodd" d="M57.0576 0C61.334 0 63.9785 2.36371 63.9785 5.74512C63.9784 9.52785 61.0803 13.1279 56.2969 13.1279L50.7012 13.1221L49.1689 20H44.1611L48.5771 0H57.0576ZM51.626 8.94531H56.0801C57.855 8.94523 59.0146 7.6721 59.0146 6.14551C59.0145 4.90856 58.0726 4.18164 56.5508 4.18164H52.6709L51.626 8.94531Z" fill="currentColor"/><path d="M68.998 20H63.9766L68.3916 0H73.4141L68.998 20Z" fill="currentColor"/><path fill-rule="evenodd" clip-rule="evenodd" d="M83.7822 0C87.1371 0.000109714 89.976 1.17251 91.708 3.25977C92.8561 4.64366 93.5186 6.43004 93.5186 8.5459C93.5185 11.9354 92.1856 15.9301 88.4336 18.1943C86.5911 19.3055 84.1658 20 81.0273 20H72.9316L77.3477 0H83.7822ZM81.4453 4.18359L78.876 15.8232H81.6455C85.9612 15.8232 88.5447 12.6168 88.5449 9.00781C88.5449 6.32795 86.9326 4.18164 84.0576 4.18164L81.4453 4.18359Z" fill="currentColor"/><path d="M110.968 4.77543e-07C109.796 4.77543e-07 97.9179 4.77543e-07 95.1421 4.77543e-07C95.3827 0.243863 95.6171 0.494517 95.8369 0.759468C97.6111 2.89747 98.5486 5.58987 98.5486 8.54547C98.5486 13.1068 96.6164 17.2232 93.5183 19.9998H103.212L107.812 8.60088H102.043L103.01 4.17906H114.453L108.442 19.9998C108.442 19.9998 109.226 19.9998 110.794 19.9998C116.288 20.0348 120 15.4964 120 9.98287C120 4.46963 116.462 4.77543e-07 110.968 4.77543e-07" fill="#E85E26"/></g><defs><clipPath id="r7logo"><rect width="120" height="20" fill="#fff"/></clipPath></defs></svg></div>
+<h1>Multi-Org Exposure Dashboard</h1>
+<p class="sub">Generated 2026-09-23 09:00 UTC &middot; 3 organisation(s)</p>
+<p class="sub">Organisations: alpha, bravo, charlie. Data date: 2026-09-23 00:00 UTC.</p>
+<div class="strip">Organisation coverage check: complete.</div>
+<div class="strip">No CISA KEV catalogue is stored yet, so known exploits stand in for KEV.</div>
+<section class="card" id="portfolio_summary">
+<p class="sec">Portfolio summary</p>
+<p class="hint">Totals across all selected organisations.</p>
+<div class="tiles"><div class="tile"><div class="k">Total critical findings</div><div class="v">0</div><div class="n"></div></div><div class="tile"><div class="k">Total high findings</div><div class="v">5</div><div class="n"></div></div><div class="tile"><div class="k">Total findings with a known exploit</div><div class="v">0</div><div class="n">Stands in for findings in CISA KEV: no KEV catalogue is stored yet</div></div></div>
+<details><summary>By organisation</summary><div class="scroll"><table class="cmp"><thead><tr><th>Organisation</th><th class="n">Active total</th><th class="n">Assets with findings</th><th class="n">Critical</th><th class="n">High</th><th class="n">Medium</th><th class="n">Low</th><th class="n">Unscored</th><th class="n">With exploits</th></tr></thead><tbody><tr><td><span class="swatch" style="background:#ff3d82"></span>alpha</td><td class="n">2</td><td class="n">2</td><td class="n">0</td><td class="n">2</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">0</td></tr><tr><td><span class="swatch" style="background:#7262c4"></span>bravo</td><td class="n">1</td><td class="n">1</td><td class="n">0</td><td class="n">1</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">0</td></tr><tr><td><span class="swatch" style="background:#77b8ec"></span>charlie</td><td class="n">2</td><td class="n">2</td><td class="n">0</td><td class="n">2</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">0</td></tr></tbody></table></div></details>
+<details class="about"><summary>About this card</summary><p class="inlinenote">Active findings by CVSS v3 severity, and assets with at least one active finding. Active means no matching vulnerability exception on orgId, assetId, and vulnId. Any other severity (Unknown, None, or missing) counts in the total and in unscored. Findings in CISA KEV are active findings with at least one CVE in CISA&#x27;s Known Exploited Vulnerabilities catalogue, which the server fetches after each multi-org load. The report states the catalogue&#x27;s version and date. When no catalogue is stored, active findings with a known exploit (hasExploits) stand in, and a known exploit is not the same as known exploitation.</p></details>
+</section>
+<section class="card" id="org_risk_distribution">
+<p class="sec">Organisation risk distribution</p>
+<p class="hint">One mark per organisation on a shared scale, with the median highlighted. Hover or click an organisation to see its name and risk score.</p>
+<div class="chart"><svg viewBox="0 0 1000 160" width="100%" role="img" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, Helvetica, Arial, sans-serif"><line x1="40" y1="130" x2="960" y2="130" stroke="rgba(248,250,250,0.3)" stroke-width="0.7"/><g class="series lead" data-series="bravo" data-colour="#7262c4"><circle cx="40.00" cy="110" r="7" fill="#7262c4" class="pt" data-heading="Organisation risk distribution" data-metric="Risk score" data-value="50"><title>bravo: 50</title></circle></g><g class="series lead" data-series="alpha" data-colour="#ff3d82"><circle cx="485.16" cy="110" r="7" fill="#ff3d82" class="pt" data-heading="Organisation risk distribution" data-metric="Risk score" data-value="200"><title>alpha: 200</title></circle></g><g class="series lead" data-series="charlie" data-colour="#77b8ec"><circle cx="960.00" cy="110" r="7" fill="#77b8ec" class="pt" data-heading="Organisation risk distribution" data-metric="Risk score" data-value="360"><title>charlie: 360</title></circle></g><line x1="485.16" y1="34" x2="485.16" y2="130" stroke="#82939c" stroke-width="1" stroke-dasharray="3 3"/><text x="485.16" y="26" font-size="11" fill="#82939c" text-anchor="middle">median 200</text><text x="951.00" y="114" font-size="11" fill="#ff903d" text-anchor="end">highest 360</text><text x="40.00" y="150" font-size="11" fill="rgba(248,250,250,0.5)" text-anchor="middle">50</text><text x="500.00" y="150" font-size="11" fill="rgba(248,250,250,0.5)" text-anchor="middle">205</text><text x="960.00" y="150" font-size="11" fill="rgba(248,250,250,0.5)" text-anchor="middle">360</text></svg><div class="legend"><span data-series="charlie"><i style="background:#77b8ec"></i>charlie</span><span data-series="alpha"><i style="background:#ff3d82"></i>alpha</span><span data-series="bravo"><i style="background:#7262c4"></i>bravo</span></div></div>
+<details><summary>By organisation</summary><div class="scroll"><table class="cmp"><thead><tr><th>Organisation</th><th class="n">Assets</th><th class="n">Mean risk</th><th class="n">Median risk</th><th class="n">Max risk</th></tr></thead><tbody><tr><td><span class="swatch" style="background:#77b8ec"></span>charlie</td><td class="n">2</td><td class="n">360</td><td class="n">360</td><td class="n">700</td></tr><tr><td><span class="swatch" style="background:#ff3d82"></span>alpha</td><td class="n">2</td><td class="n">200</td><td class="n">200</td><td class="n">300</td></tr><tr><td><span class="swatch" style="background:#7262c4"></span>bravo</td><td class="n">1</td><td class="n">50</td><td class="n">50</td><td class="n">50</td></tr></tbody></table></div></details>
+<details class="about"><summary>About this card</summary><p class="inlinenote">Mean, median, and maximum assets.riskScore over every asset in each organisation, whether or not it has an active finding. The export has no 0 to 1000 organisation risk score, and vulnerabilities.riskScore is content-level and identical across organisations, so the mean asset risk score stands in. The portfolio median is the median of the organisation means, unweighted, so each organisation counts once.</p></details>
+</section>
+<section class="card" id="new_vulnerabilities">
+<p class="sec">New critical and high vulnerabilities</p>
+<p class="hint">Count of critical and high vulnerabilities first detected or reintroduced in each week. One series per organisation. Most group together and outliers stand out. Hover or click a point to see the organisation and its value.</p>
+<div class="chart"><svg viewBox="0 0 1000 270" width="100%" role="img" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, Helvetica, Arial, sans-serif" data-top="4" data-y0="20" data-y1="230" data-counts="1"><text x="84" y="233.00" font-size="11" fill="rgba(248,250,250,0.5)" text-anchor="end" class="ytick">0</text><line x1="90" y1="177.50" x2="980" y2="177.50" stroke="rgba(248,250,250,0.08)" stroke-width="1"/><text x="84" y="180.50" font-size="11" fill="rgba(248,250,250,0.5)" text-anchor="end" class="ytick">1</text><line x1="90" y1="125.00" x2="980" y2="125.00" stroke="rgba(248,250,250,0.08)" stroke-width="1"/><text x="84" y="128.00" font-size="11" fill="rgba(248,250,250,0.5)" text-anchor="end" class="ytick">2</text><line x1="90" y1="72.50" x2="980" y2="72.50" stroke="rgba(248,250,250,0.08)" stroke-width="1"/><text x="84" y="75.50" font-size="11" fill="rgba(248,250,250,0.5)" text-anchor="end" class="ytick">3</text><line x1="90" y1="20.00" x2="980" y2="20.00" stroke="rgba(248,250,250,0.08)" stroke-width="1"/><text x="84" y="23.00" font-size="11" fill="rgba(248,250,250,0.5)" text-anchor="end" class="ytick">4</text><line x1="90" y1="20" x2="90" y2="230" stroke="rgba(248,250,250,0.3)" stroke-width="1"/><line x1="90" y1="230" x2="980" y2="230" stroke="rgba(248,250,250,0.3)" stroke-width="1"/><text x="90.00" y="248" font-size="11" fill="rgba(248,250,250,0.5)" text-anchor="middle">2026-03-30</text><text x="232.40" y="248" font-size="11" fill="rgba(248,250,250,0.5)" text-anchor="middle">2026-04-27</text><text x="374.80" y="248" font-size="11" fill="rgba(248,250,250,0.5)" text-anchor="middle">2026-05-25</text><text x="517.20" y="248" font-size="11" fill="rgba(248,250,250,0.5)" text-anchor="middle">2026-06-22</text><text x="659.60" y="248" font-size="11" fill="rgba(248,250,250,0.5)" text-anchor="middle">2026-07-20</text><text x="802.00" y="248" font-size="11" fill="rgba(248,250,250,0.5)" text-anchor="middle">2026-08-17</text><text x="944.40" y="248" font-size="11" fill="rgba(248,250,250,0.5)" text-anchor="middle">2026-09-14</text><g class="series lead marked" data-series="bravo" data-colour="#7262c4"><polyline points="90.00,230.00 125.60,230.00 161.20,230.00 196.80,230.00 232.40,230.00 268.00,230.00 303.60,230.00 339.20,230.00 374.80,230.00 410.40,230.00 446.00,230.00 481.60,230.00 517.20,230.00 552.80,230.00 588.40,230.00 624.00,230.00 659.60,230.00 695.20,230.00 730.80,230.00 766.40,230.00 802.00,230.00 837.60,230.00 873.20,177.50 908.80,230.00 944.40,230.00 980.00,230.00" fill="none" stroke="#7262c4" stroke-width="2.4" class="ln"/><circle cx="90.00" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="90.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-03-30" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-03-30: 0</title></circle><circle cx="125.60" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="125.60" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-04-06" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-04-06: 0</title></circle><circle cx="161.20" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="161.20" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-04-13" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-04-13: 0</title></circle><circle cx="196.80" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="196.80" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-04-20" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-04-20: 0</title></circle><circle cx="232.40" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="232.40" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-04-27" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-04-27: 0</title></circle><circle cx="268.00" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="268.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-05-04" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-05-04: 0</title></circle><circle cx="303.60" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="303.60" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-05-11" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-05-11: 0</title></circle><circle cx="339.20" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="339.20" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-05-18" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-05-18: 0</title></circle><circle cx="374.80" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="374.80" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-05-25" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-05-25: 0</title></circle><circle cx="410.40" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="410.40" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-06-01" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-06-01: 0</title></circle><circle cx="446.00" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="446.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-06-08" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-06-08: 0</title></circle><circle cx="481.60" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="481.60" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-06-15" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-06-15: 0</title></circle><circle cx="517.20" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="517.20" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-06-22" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-06-22: 0</title></circle><circle cx="552.80" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="552.80" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-06-29" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-06-29: 0</title></circle><circle cx="588.40" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="588.40" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-07-06" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-07-06: 0</title></circle><circle cx="624.00" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="624.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-07-13" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-07-13: 0</title></circle><circle cx="659.60" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="659.60" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-07-20" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-07-20: 0</title></circle><circle cx="695.20" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="695.20" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-07-27" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-07-27: 0</title></circle><circle cx="730.80" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="730.80" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-08-03" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-08-03: 0</title></circle><circle cx="766.40" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="766.40" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-08-10" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-08-10: 0</title></circle><circle cx="802.00" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="802.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-08-17" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-08-17: 0</title></circle><circle cx="837.60" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="837.60" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-08-24" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-08-24: 0</title></circle><circle cx="873.20" cy="177.50" r="4" fill="#7262c4" class="mk"/><circle cx="873.20" cy="177.50" r="10" fill="transparent" class="pt" data-heading="Week of 2026-08-31" data-metric="New critical and high" data-value="1" data-y="1"><title>bravo 2026-08-31: 1</title></circle><circle cx="908.80" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="908.80" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-09-07" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-09-07: 0</title></circle><circle cx="944.40" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="944.40" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-09-14" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-09-14: 0</title></circle><circle cx="980.00" cy="230.00" r="4" fill="#7262c4" class="mk"/><circle cx="980.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-09-21" data-metric="New critical and high" data-value="0" data-y="0"><title>bravo 2026-09-21: 0</title></circle></g><g class="series lead marked" data-series="alpha" data-colour="#ff3d82"><polyline points="90.00,230.00 125.60,230.00 161.20,230.00 196.80,230.00 232.40,230.00 268.00,230.00 303.60,230.00 339.20,230.00 374.80,230.00 410.40,230.00 446.00,230.00 481.60,230.00 517.20,230.00 552.80,230.00 588.40,230.00 624.00,230.00 659.60,230.00 695.20,230.00 730.80,230.00 766.40,230.00 802.00,230.00 837.60,230.00 873.20,125.00 908.80,230.00 944.40,230.00 980.00,230.00" fill="none" stroke="#ff3d82" stroke-width="2.4" class="ln"/><circle cx="90.00" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="90.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-03-30" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-03-30: 0</title></circle><circle cx="125.60" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="125.60" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-04-06" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-04-06: 0</title></circle><circle cx="161.20" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="161.20" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-04-13" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-04-13: 0</title></circle><circle cx="196.80" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="196.80" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-04-20" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-04-20: 0</title></circle><circle cx="232.40" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="232.40" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-04-27" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-04-27: 0</title></circle><circle cx="268.00" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="268.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-05-04" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-05-04: 0</title></circle><circle cx="303.60" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="303.60" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-05-11" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-05-11: 0</title></circle><circle cx="339.20" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="339.20" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-05-18" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-05-18: 0</title></circle><circle cx="374.80" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="374.80" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-05-25" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-05-25: 0</title></circle><circle cx="410.40" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="410.40" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-06-01" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-06-01: 0</title></circle><circle cx="446.00" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="446.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-06-08" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-06-08: 0</title></circle><circle cx="481.60" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="481.60" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-06-15" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-06-15: 0</title></circle><circle cx="517.20" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="517.20" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-06-22" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-06-22: 0</title></circle><circle cx="552.80" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="552.80" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-06-29" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-06-29: 0</title></circle><circle cx="588.40" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="588.40" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-07-06" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-07-06: 0</title></circle><circle cx="624.00" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="624.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-07-13" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-07-13: 0</title></circle><circle cx="659.60" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="659.60" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-07-20" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-07-20: 0</title></circle><circle cx="695.20" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="695.20" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-07-27" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-07-27: 0</title></circle><circle cx="730.80" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="730.80" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-08-03" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-08-03: 0</title></circle><circle cx="766.40" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="766.40" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-08-10" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-08-10: 0</title></circle><circle cx="802.00" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="802.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-08-17" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-08-17: 0</title></circle><circle cx="837.60" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="837.60" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-08-24" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-08-24: 0</title></circle><circle cx="873.20" cy="125.00" r="4" fill="#ff3d82" class="mk"/><circle cx="873.20" cy="125.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-08-31" data-metric="New critical and high" data-value="2" data-y="2"><title>alpha 2026-08-31: 2</title></circle><circle cx="908.80" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="908.80" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-09-07" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-09-07: 0</title></circle><circle cx="944.40" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="944.40" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-09-14" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-09-14: 0</title></circle><circle cx="980.00" cy="230.00" r="4" fill="#ff3d82" class="mk"/><circle cx="980.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-09-21" data-metric="New critical and high" data-value="0" data-y="0"><title>alpha 2026-09-21: 0</title></circle></g><g class="series lead marked" data-series="charlie" data-colour="#77b8ec"><polyline points="90.00,230.00 125.60,230.00 161.20,230.00 196.80,230.00 232.40,230.00 268.00,230.00 303.60,230.00 339.20,230.00 374.80,230.00 410.40,230.00 446.00,230.00 481.60,230.00 517.20,230.00 552.80,230.00 588.40,230.00 624.00,230.00 659.60,230.00 695.20,230.00 730.80,230.00 766.40,230.00 802.00,230.00 837.60,230.00 873.20,125.00 908.80,230.00 944.40,230.00 980.00,230.00" fill="none" stroke="#77b8ec" stroke-width="2.4" class="ln"/><circle cx="90.00" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="90.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-03-30" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-03-30: 0</title></circle><circle cx="125.60" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="125.60" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-04-06" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-04-06: 0</title></circle><circle cx="161.20" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="161.20" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-04-13" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-04-13: 0</title></circle><circle cx="196.80" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="196.80" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-04-20" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-04-20: 0</title></circle><circle cx="232.40" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="232.40" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-04-27" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-04-27: 0</title></circle><circle cx="268.00" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="268.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-05-04" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-05-04: 0</title></circle><circle cx="303.60" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="303.60" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-05-11" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-05-11: 0</title></circle><circle cx="339.20" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="339.20" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-05-18" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-05-18: 0</title></circle><circle cx="374.80" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="374.80" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-05-25" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-05-25: 0</title></circle><circle cx="410.40" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="410.40" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-06-01" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-06-01: 0</title></circle><circle cx="446.00" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="446.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-06-08" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-06-08: 0</title></circle><circle cx="481.60" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="481.60" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-06-15" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-06-15: 0</title></circle><circle cx="517.20" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="517.20" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-06-22" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-06-22: 0</title></circle><circle cx="552.80" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="552.80" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-06-29" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-06-29: 0</title></circle><circle cx="588.40" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="588.40" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-07-06" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-07-06: 0</title></circle><circle cx="624.00" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="624.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-07-13" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-07-13: 0</title></circle><circle cx="659.60" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="659.60" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-07-20" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-07-20: 0</title></circle><circle cx="695.20" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="695.20" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-07-27" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-07-27: 0</title></circle><circle cx="730.80" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="730.80" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-08-03" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-08-03: 0</title></circle><circle cx="766.40" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="766.40" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-08-10" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-08-10: 0</title></circle><circle cx="802.00" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="802.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-08-17" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-08-17: 0</title></circle><circle cx="837.60" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="837.60" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-08-24" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-08-24: 0</title></circle><circle cx="873.20" cy="125.00" r="4" fill="#77b8ec" class="mk"/><circle cx="873.20" cy="125.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-08-31" data-metric="New critical and high" data-value="2" data-y="2"><title>charlie 2026-08-31: 2</title></circle><circle cx="908.80" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="908.80" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-09-07" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-09-07: 0</title></circle><circle cx="944.40" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="944.40" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-09-14" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-09-14: 0</title></circle><circle cx="980.00" cy="230.00" r="4" fill="#77b8ec" class="mk"/><circle cx="980.00" cy="230.00" r="10" fill="transparent" class="pt" data-heading="Week of 2026-09-21" data-metric="New critical and high" data-value="0" data-y="0"><title>charlie 2026-09-21: 0</title></circle></g></svg><div class="legend"><span data-series="alpha"><i style="background:#ff3d82"></i>alpha</span><span data-series="bravo"><i style="background:#7262c4"></i>bravo</span><span data-series="charlie"><i style="background:#77b8ec"></i>charlie</span></div></div><p class="inlinenote">Last 26 weeks to the data date. Every week is in the figures.</p><details><summary>Show the figures</summary><div class="scroll"><table class="cmp"><thead><tr><th>Week</th><th>Organisation</th><th class="n">New critical high</th></tr></thead><tbody><tr><td>2026-08-31</td><td><span class="swatch" style="background:#ff3d82"></span>alpha</td><td class="n">2</td></tr><tr><td>2026-08-31</td><td><span class="swatch" style="background:#7262c4"></span>bravo</td><td class="n">1</td></tr><tr><td>2026-08-31</td><td><span class="swatch" style="background:#77b8ec"></span>charlie</td><td class="n">2</td></tr></tbody></table></div></details>
+<details class="about"><summary>About this card</summary><p class="inlinenote">Active critical and high findings by the week each became active: the later of firstFoundTimestamp and reintroducedTimestamp. Weeks start on Monday. One daily snapshot holds only findings that are still open, so a finding remediated since does not appear.</p></details>
+</section>
+<section class="card" id="remediated_vulnerabilities">
+<p class="sec">Remediated critical and high vulnerabilities</p>
+<p class="hint">Remediated counts are not available per organisation, so this shows critical and high vulnerabilities reintroduced in each week: each one was remediated and later came back. One series per organisation. Hover or click a point to see the organisation and its value.</p>
+<p class="hint">No rows.</p>
+<details class="about"><summary>About this card</summary><p class="inlinenote">Active critical and high findings by the week of reintroducedTimestamp. Weeks start on Monday. The remediation export cannot be scoped to one organisation, so reintroduced findings stand in for remediated ones.</p></details>
+</section>
+<section class="card" id="unresolved_age_severity">
+<p class="sec">Unresolved findings by days active and severity</p>
+<p class="hint">All selected organisations. Days active measured from discovery date.</p>
+<p class="headline"><span class="lab">91+ days</span> <strong>0</strong></p><table class="mx"><thead><tr><th class="rh"></th><th>Critical<span class="range">CVSS 9.0-10.0</span></th><th>High<span class="range">CVSS 7.0-8.9</span></th><th>Medium<span class="range">CVSS 4.0-6.9</span></th><th>Low<span class="range">CVSS 0.1-3.9</span></th></tr></thead><tbody><tr><td class="rl">0-7 days</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td class="rl">8-30 days</td><td>0</td><td style="background:#982c35;color:#ffffff">5</td><td>0</td><td>0</td></tr><tr><td class="rl">31-60 days</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td class="rl">61-90 days</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td class="rl">91+ days</td><td>0</td><td>0</td><td>0</td><td>0</td></tr></tbody></table><p class="inlinenote">Cell shade encodes magnitude, light amber (lowest) to dark red (highest).</p>
+<details class="about"><summary>About this card</summary><p class="inlinenote">Active findings by CVSS v3 severity in the bands 0 to 7, 8 to 30, 31 to 60, 61 to 90, and 91+ days. Days run from firstFoundTimestamp, the discovery date, to when its organisation&#x27;s data was loaded. A finding with no discovery date is counted in 91+. Unknown and None severities are left out.</p></details>
+</section>
+<section class="card" id="org_comparison">
+<p class="sec">Organisation comparison</p>
+<p class="hint">Every selected organisation. Default sorted by risk score.</p>
+<div class="scroll"><table class="cmp"><thead><tr><th>Organisation</th><th class="n">Risk score</th><th class="n">Total assessed assets</th><th class="n">Total critical vulnerabilities</th><th class="n">Total CISA KEV findings (known exploits stand in)</th><th class="n">Average vulnerabilities per asset</th><th class="n">Average known exploits per asset</th><th class="n">Remediated Critical and High Vulnerabilities (reintroduced stands in)</th></tr></thead><tbody><tr><td><span class="swatch" style="background:#77b8ec"></span>charlie</td><td class="n">360</td><td class="n">2</td><td class="n">0</td><td class="n">0</td><td class="n">1</td><td class="n">0</td><td class="n">0</td></tr><tr><td><span class="swatch" style="background:#ff3d82"></span>alpha</td><td class="n">200</td><td class="n">2</td><td class="n">0</td><td class="n">0</td><td class="n">1</td><td class="n">0</td><td class="n">0</td></tr><tr><td><span class="swatch" style="background:#7262c4"></span>bravo</td><td class="n">50</td><td class="n">1</td><td class="n">0</td><td class="n">0</td><td class="n">1</td><td class="n">0</td><td class="n">0</td></tr></tbody></table></div>
+<details class="about"><summary>About this card</summary><p class="inlinenote">Risk score is the mean asset risk score, because the export has no organisation risk score. Total assessed assets counts the organisation&#x27;s assets in the export. Total critical vulnerabilities counts active critical findings. The two averages divide active findings, and active findings with a known exploit, by total assessed assets. Total CISA KEV findings and CISA KEV per assessed asset match each finding&#x27;s CVEs to CISA&#x27;s KEV catalogue, as on the portfolio summary. When no catalogue is stored, total findings with a known exploit stand in for total CISA KEV findings. Remediated critical and high vulnerabilities shows reintroduced ones, because remediated counts are not available per organisation, so an organisation with no reintroduced findings shows 0, not a clean record. Exploited in the wild has no source or stand-in, so that column is left out.</p></details>
+</section>
+</div><script>
+(function () {
+  var tip = document.createElement("div");
+  tip.id = "tip";
+  tip.setAttribute("role", "tooltip");
+  document.body.appendChild(tip);
+  var pinned = null;
+  var selected = new Map();
+  var hovered = new Map();
+  function chartOf(el) { return el.closest(".chart"); }
+  function seriesOf(el) { return el.closest("[data-series]"); }
+  function picked(chart) { return selected.get(chart) || new Set(); }
+  function render(chart) {
+    var names = new Set(picked(chart));
+    if (hovered.get(chart)) { names.add(hovered.get(chart)); }
+    chart.classList.toggle("focusing", names.size > 0);
+    chart.classList.toggle("filtering", picked(chart).size > 0);
+    chart.querySelectorAll("[data-series]").forEach(function (el) {
+      el.classList.toggle("focus", names.has(el.getAttribute("data-series")));
+    });
+    chart.querySelectorAll(".legend span").forEach(function (el) {
+      var on = picked(chart).has(el.getAttribute("data-series"));
+      el.classList.toggle("selected", on);
+      el.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+  function focus(chart, name) {
+    if (!chart) { return; }
+    hovered.set(chart, name);
+    render(chart);
+  }
+  function axisTop(peak, counts) {
+    var steps = [1, 2, 2.5, 5, 10];
+    var raw = counts ? Math.max(peak, 0) / 4 : peak;
+    if (counts && raw <= 1) { return 4; }
+    if (!counts && raw <= 0) { return 1; }
+    var power = Math.pow(10, Math.floor(Math.log10(raw)));
+    for (var i = 0; i < steps.length; i++) {
+      var size = steps[i] * power;
+      if ((!counts || Number.isInteger(size)) && raw <= size) { return counts ? 4 * size : size; }
+    }
+    return counts ? 40 * power : 10 * power;
+  }
+  function rescale(chart) {
+    var svg = chart.querySelector("svg[data-top]");
+    if (!svg) { return; }
+    var names = picked(chart);
+    var top = Number(svg.getAttribute("data-top"));
+    if (names.size) {
+      var peak = 0;
+      chart.querySelectorAll("g.series").forEach(function (g) {
+        if (!names.has(g.getAttribute("data-series"))) { return; }
+        g.querySelectorAll(".pt").forEach(function (pt) { peak = Math.max(peak, Number(pt.getAttribute("data-y"))); });
+      });
+      top = axisTop(peak, svg.getAttribute("data-counts") === "1");
+    }
+    var y0 = Number(svg.getAttribute("data-y0"));
+    var y1 = Number(svg.getAttribute("data-y1"));
+    chart.querySelectorAll("g.series").forEach(function (g) {
+      var coords = [];
+      g.querySelectorAll(".pt").forEach(function (pt) {
+        var y = (y1 - (y1 - y0) * Number(pt.getAttribute("data-y")) / top).toFixed(2);
+        pt.setAttribute("cy", y);
+        var mark = pt.previousElementSibling;
+        if (mark && mark.classList.contains("mk")) { mark.setAttribute("cy", y); }
+        coords.push(pt.getAttribute("cx") + "," + y);
+      });
+      var ln = g.querySelector(".ln");
+      if (ln) { ln.setAttribute("points", coords.join(" ")); }
+    });
+    svg.querySelectorAll(".ytick").forEach(function (tick, i) {
+      if (!tick.hasAttribute("data-label")) { tick.setAttribute("data-label", tick.textContent); }
+      tick.textContent = names.size
+        ? Number((top * i / 4).toFixed(2)).toLocaleString("en-GB")
+        : tick.getAttribute("data-label");
+    });
+  }
+  function toggle(el) {
+    var chart = chartOf(el);
+    var names = picked(chart);
+    var name = el.getAttribute("data-series");
+    if (names.has(name)) { names.delete(name); } else { names.add(name); }
+    selected.set(chart, names);
+    render(chart);
+    rescale(chart);
+  }
+  function clearSelections() {
+    selected.forEach(function (names, chart) { names.clear(); render(chart); rescale(chart); });
+  }
+  function line(text, className) {
+    var el = document.createElement("div");
+    el.className = className;
+    el.textContent = text;
+    return el;
+  }
+  function show(point) {
+    var group = seriesOf(point);
+    tip.replaceChildren();
+    tip.appendChild(line(point.getAttribute("data-heading"), "tip-heading"));
+    var body = document.createElement("div");
+    var dot = document.createElement("span");
+    dot.className = "tip-dot";
+    dot.style.background = group.getAttribute("data-colour");
+    var value = document.createElement("b");
+    value.textContent = point.getAttribute("data-value");
+    body.append(dot, group.getAttribute("data-series") + " · " + point.getAttribute("data-metric") + ": ", value);
+    tip.appendChild(body);
+    tip.style.display = "block";
+    document.querySelectorAll(".chart .mk.on").forEach(function (mark) { mark.classList.remove("on"); });
+    var mark = point.previousElementSibling;
+    if (mark && mark.classList.contains("mk")) { mark.classList.add("on"); }
+    var box = point.getBoundingClientRect();
+    var left = box.left + box.width / 2 + 14;
+    if (left + tip.offsetWidth > window.innerWidth - 8) { left = box.left - tip.offsetWidth - 14; }
+    tip.style.left = Math.max(8, left) + "px";
+    tip.style.top = Math.max(8, box.top + box.height / 2 - tip.offsetHeight / 2) + "px";
+  }
+  function hide() {
+    tip.style.display = "none";
+    document.querySelectorAll(".chart .mk.on").forEach(function (mark) { mark.classList.remove("on"); });
+  }
+  function release() {
+    if (!pinned) { return; }
+    var chart = chartOf(pinned);
+    pinned = null;
+    hide();
+    focus(chart, null);
+  }
+  document.querySelectorAll(".chart .pt").forEach(function (point) {
+    var title = point.querySelector("title");
+    if (title) { title.remove(); }
+    point.setAttribute("tabindex", "0");
+    function on() { show(point); focus(chartOf(point), seriesOf(point).getAttribute("data-series")); }
+    point.addEventListener("mouseenter", function () { if (!pinned) { on(); } });
+    point.addEventListener("mouseleave", function () {
+      if (!pinned) { hide(); focus(chartOf(point), null); }
+    });
+    point.addEventListener("click", function (event) {
+      event.stopPropagation();
+      var again = pinned === point;
+      release();
+      if (!again) { pinned = point; on(); }
+    });
+  });
+  document.querySelectorAll(".chart .ln, .chart .legend span").forEach(function (el) {
+    el.addEventListener("mouseenter", function () {
+      if (!pinned) { focus(chartOf(el), seriesOf(el).getAttribute("data-series")); }
+    });
+    el.addEventListener("mouseleave", function () { if (!pinned) { focus(chartOf(el), null); } });
+  });
+  document.querySelectorAll(".chart .legend span").forEach(function (el) {
+    el.setAttribute("role", "button");
+    el.setAttribute("tabindex", "0");
+    el.setAttribute("aria-pressed", "false");
+    el.addEventListener("click", function (event) { event.stopPropagation(); toggle(el); });
+    el.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(el); }
+    });
+  });
+  document.addEventListener("click", release);
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") { release(); clearSelections(); }
+  });
+})();
+</script></body></html>

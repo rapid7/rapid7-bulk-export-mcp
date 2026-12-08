@@ -12,7 +12,7 @@ uv sync
 
 # Required env vars
 export RAPID7_API_KEY=your-key
-export RAPID7_REGION=us   # us, us2, us3, eu, ca, au, ap
+export RAPID7_REGION=us   # us, us2, us3, eu, ca, au, ap, me1, aps2
 
 # Run the server (stdio)
 uv run rapid7-mcp-server
@@ -25,6 +25,9 @@ uv run rapid7-mcp-server
 uv run rapid7-refresh                              # all types, last 30 days for remediation
 uv run rapid7-refresh --type vulnerability --type policy
 uv run rapid7-refresh --type remediation --start-date 2026-01-01 --end-date 2026-06-30
+
+# Multi-org setup: add, list, check, remove or clear orgs in the orgs file
+uv run rapid7-orgs menu
 ```
 
 ## Commands
@@ -57,17 +60,29 @@ make clean            # remove build artifacts
 
 | Module | Responsibility |
 |---|---|
-| `src/mcp_server.py` | FastMCP tool definitions, request routing, startup |
-| `src/orchestrator.py` | Synchronous export → download → load orchestration, shared by the MCP tools and the refresh CLI |
-| `src/cli.py` | `rapid7-refresh` foreground entrypoint — thin wiring over the orchestrator for scheduled/hosted refresh |
+| `src/mcp_server.py` | FastMCP tool and prompt definitions, write-scope gating, startup |
+| `src/orchestrator.py` | Synchronous export, download and load orchestration, shared by the MCP tools and the refresh CLI. Runs the KEV and risk score hooks after a multi-org load |
+| `src/cli.py` | `rapid7-refresh` foreground entrypoint over the orchestrator, for scheduled or hosted refresh |
+| `src/orgs_cli.py` | `rapid7-orgs` command: add, list, check, remove and clear organizations, and the menu |
+| `src/setup_launcher.py` | Opens the `rapid7-orgs` menu in a terminal window on the user's computer |
+| `src/region_detect.py` | Finds which region accepts an API key, with one read-only status query per region |
+| `src/keystore.py` | Reads and writes org API keys in the operating system key store |
+| `src/config.py` | Loads and validates config from environment variables, the orgs file and `REGION_ENDPOINTS`. Redacts keys from error text |
 | `src/auth.py` | Builds `JWTVerifier`/`MultiAuth` from environment config for the HTTP transport |
-| `src/artifact_store.py` | Publish/fetch the finished database as a versioned Blob artifact in hosted mode |
+| `src/artifact_store.py` | Publishes and fetches the finished database as a versioned Blob artifact in hosted mode |
+| `src/azure_blob.py` | Azure Blob backend for the artifact store |
 | `src/export_manager.py` | GraphQL mutations to create exports, status polling |
-| `src/duckdb_loader.py` | Load Parquet files into DuckDB, prefix → table routing |
-| `src/export_tracker.py` | Separate DuckDB tracking DB — avoids redundant daily exports |
 | `src/graphql_client.py` | Authenticated GraphQL HTTP client |
-| `src/download.py` | Download Parquet files from signed URLs |
-| `src/config.py` | Load and validate config from environment variables |
+| `src/download.py` | Downloads Parquet files from signed URLs |
+| `src/duckdb_loader.py` | Loads Parquet files into DuckDB, prefix to table routing, org-scoped loads, load metadata |
+| `src/db_utils.py` | Shared DuckDB connection settings for short-lived, concurrent access |
+| `src/export_tracker.py` | Separate DuckDB tracking DB that avoids redundant daily exports |
+| `src/dashboard_queries.py` | Fixed SQL behind each multi-org dashboard card (`CARDS`) |
+| `src/dashboard_report.py` | Renders the dashboard cards as one self-contained HTML document |
+| `src/report_charts.py` | Inline SVG charts for the report |
+| `src/kev_catalogue.py` | Fetches, checks and stores the CISA KEV catalogue |
+| `src/risk_score.py` | Fetches the platform organisation risk score for one org |
+| `src/risk_score_coverage.py` | Which configured orgs have a risk score, and the reason for each one that does not |
 
 ### Database tables
 
@@ -75,9 +90,15 @@ make clean            # remove build artifacts
 |---|---|
 | `assets` | `asset` prefix from vulnerability export |
 | `vulnerabilities` | `asset_vulnerability` prefix |
+| `vulnerability_exceptions` | `vulnerability_exception` prefix from vulnerability export |
 | `policies` | `asset_policy` (agent) + `asset_scan_policy` (scan) prefixes |
 | `vulnerability_remediation` | `vulnerability_remediation` prefix |
 | `asset_software` | `asset_software` prefix from asset_software export |
+| `cisa_kev` | CISA KEV catalogue, refreshed after a multi-org load |
+
+Internal tables (leading underscore, not in `KNOWN_TABLES`): `_load_metadata` (last load time per table), `_org_load_metadata` (load time per org and table), `_org_labels` (configured label per org), `_org_risk_score` (last risk score attempt per org) and `_kev_catalogue_metadata` (KEV catalogue version and fetch details).
+
+An org-scoped load replaces only the refreshed org's rows in `ORG_SCOPED_TABLES` (`assets`, `vulnerabilities`, `vulnerability_exceptions`).
 
 ### Export lifecycle
 
@@ -150,9 +171,11 @@ Each step is non-blocking. The tracking DB (`rapid7_bulk_export_tracking.db`) re
   to Blob as a versioned artifact; in local mode that step is a no-op.
 
 **Write-scope gating (remote/HTTP only)**
-- The four mutating tools — `start_rapid7_export`, `download_rapid7_export`,
-  `load_rapid7_parquet`, `purge_rapid7_data` — are tagged `write` and require the write
-  scope (`MCP_AUTH_WRITE_SCOPE`, default `rapid7.write`) via FastMCP's `restrict_tag`.
+- The nine write tools are tagged `write` (`WRITE_TOOL_TAG`) and require the write scope
+  (`MCP_AUTH_WRITE_SCOPE`, default `rapid7.write`) via FastMCP's `restrict_tag`:
+  `load_rapid7_parquet`, `start_rapid7_export`, `download_rapid7_export`, `purge_rapid7_data`,
+  `generate_rapid7_dashboard_report`, `open_rapid7_org_setup`, `start_rapid7_multi_org_export`,
+  `check_rapid7_multi_org_export`, `compact_rapid7_database`.
 - Read tools are available to any authenticated caller. On the stdio transport FastMCP
   skips component auth entirely, so the gating is inert there and the unauthenticated
   stdio behaviour is unchanged.
@@ -164,6 +187,27 @@ Each step is non-blocking. The tracking DB (`rapid7_bulk_export_tracking.db`) re
   is unchanged.
 - It is fail-soft: any error reading the metadata yields an empty note and never breaks the
   query.
+
+**Organisation risk score (multi-org only)**
+- `src/risk_score.py` fetches the platform's 0 to 1000 organisation risk score with the org's own
+  key. It never raises. It maps each outcome to a status from `extensions.code` or
+  `extensions.classification`, plus HTTP 401 and 403, never from the message text: `ok`,
+  `no_score`, `not_enabled`, `not_permitted`, `unavailable`, `not_supported`, `invalid`.
+- The orchestrator hook `_record_risk_score` runs after an org-scoped vulnerability load with
+  rows, after COMPLETE is recorded. It never runs in single-org mode and never fails a load. It
+  stores nothing when the export's label names zero or several org IDs.
+- The `_org_risk_score` table in the data database holds one row per org: `org_id` (primary
+  key), `risk_score` (INTEGER, set only for `ok`), `status`, `fetched_at`. A failed attempt
+  stores NULL with its status. It is not in `ORG_SCOPED_TABLES` or `KNOWN_TABLES`.
+- A row is current only when `fetched_at` is at or after the org's vulnerability load time.
+  The report uses stored scores when at least one org has a current one. Otherwise it keeps the
+  mean asset risk score as a stand-in. The risk card draws the median and the "highest" label
+  only when every org has a current score, and until then it prints `COMPARE_WARNING`.
+- `src/risk_score_coverage.py` builds the N of M line and the reason per organization for
+  `get_rapid7_org_coverage`. The report takes only the reasons from it, through
+  `dashboard_queries._missing_scores`.
+- An autouse fixture in `tests/conftest.py` stubs `risk_score.fetch_org_risk_score`. Tests must
+  never call the real service. A test that needs another result patches the function itself.
 
 ## Testing
 
@@ -183,8 +227,8 @@ The actual tool names exposed by the server (use these exactly in tool calls):
 
 | Tool | Purpose |
 |---|---|
-| `start_rapid7_export` | Create an export job — returns an export ID (or a job ID for a multi-window remediation range) immediately |
-| `check_rapid7_export_status` | Poll status once (non-blocking): platform export status, local download/load phase, or multi-window job progress — accepts an export ID or a job ID |
+| `start_rapid7_export` | Create an export job. Returns an export ID, or a job ID for a multi-window remediation range |
+| `check_rapid7_export_status` | Poll status once: platform export status, local download/load phase, or multi-window job progress. Accepts an export ID or a job ID |
 | `download_rapid7_export` | Start downloading a completed export and loading it into DuckDB in the background |
 | `load_rapid7_parquet` | Load existing Parquet files from `$DATA_DIR/imports/` |
 | `query_rapid7` | Execute SQL against loaded tables |
@@ -192,8 +236,18 @@ The actual tool names exposed by the server (use these exactly in tool calls):
 | `get_rapid7_stats` | Return summary statistics for all loaded tables |
 | `list_rapid7_exports` | List recent export history |
 | `purge_rapid7_data` | Permanently delete both database files from disk |
+| `compact_rapid7_database` | Reclaim disk space after org-scoped refreshes |
+| `list_rapid7_orgs` | List the configured orgs and confirm each key resolves |
+| `open_rapid7_org_setup` | Open the `rapid7-orgs` menu in a terminal window |
+| `start_rapid7_multi_org_export` | Start one vulnerability export per configured org |
+| `check_rapid7_multi_org_export` | Check every org's export, load the ready ones, and wait (`wait_seconds`, default 90) |
+| `get_rapid7_org_coverage` | Compare configured orgs with the orgs in the loaded data, plus risk score coverage |
+| `get_rapid7_dashboard_card` | Return the figures behind one dashboard card from fixed SQL |
+| `generate_rapid7_dashboard_report` | Write the multi-org exposure report as one HTML file in `$DATA_DIR/reports/` |
 
-Tables available for SQL: `assets`, `vulnerabilities`, `policies`, `vulnerability_remediation`, `asset_software`
+Prompt: `multi_org_report` builds the report from data already loaded and starts no export.
+
+Tables available for SQL: `assets`, `vulnerabilities`, `vulnerability_exceptions`, `policies`, `vulnerability_remediation`, `asset_software`
 
 ## Security
 

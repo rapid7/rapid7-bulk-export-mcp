@@ -9,6 +9,8 @@ create → poll → download → load pipeline runs entirely against fakes.
 import threading
 from pathlib import Path
 
+import pytest
+
 from src import orchestrator
 from src.export_manager import ExportInProgressError
 
@@ -41,7 +43,6 @@ def _context(tmp_path, db, **overrides):
         db_lock=threading.RLock(),
         get_db=lambda: holder["db"],
         ensure_db=lambda: holder["db"],
-        set_db=lambda v: holder.__setitem__("db", v),
         load_config=lambda: {"api_key": "k", "endpoint": "https://example.test"},
         get_export_status=lambda config, eid: _status(),
         download_all_files=lambda urls, api_key: [b"x" * 200 for _ in urls],
@@ -96,6 +97,130 @@ class TestDownloadAndLoadFiles:
             ctx, "vulnerability", _status(), "k", on_downloaded=lambda: order.append("downloaded")
         )
         assert order == ["downloaded", "load"]
+
+
+class OrgFakeDB(FakeDB):
+    def load_parquet_files_by_prefix(
+        self, prefix_file_map, skip_prefixes=None, append=False, org_scoped=False, org_label=None
+    ):
+        self.load_calls.append(
+            {
+                "map": dict(prefix_file_map),
+                "skip": skip_prefixes,
+                "append": append,
+                "org_scoped": org_scoped,
+                "org_label": org_label,
+            }
+        )
+        return dict(self.row_counts)
+
+
+class TestOrgScopedLoad:
+    def test_vulnerability_loads_org_scoped(self, tmp_path):
+        db = OrgFakeDB()
+        ctx = _context(tmp_path, db)
+        orchestrator.download_and_load_files(ctx, "vulnerability", _status(), "k", org_scoped=True)
+        assert db.load_calls[0]["org_scoped"] is True
+        assert db.load_calls[0]["append"] is False
+
+    @pytest.mark.parametrize("export_type", ["policy", "remediation", "asset_software"])
+    def test_type_that_cannot_load_per_org_is_refused_before_any_load(self, tmp_path, export_type):
+        """A snapshot load would drop the table and every other org's rows with it."""
+        db = OrgFakeDB()
+        ctx = _context(tmp_path, db)
+        with pytest.raises(ValueError, match="cannot|only"):
+            orchestrator.download_and_load_files(ctx, export_type, _status(prefix=export_type), "k", org_scoped=True)
+        assert db.load_calls == []
+
+    def test_an_empty_org_export_warns_that_previous_data_was_kept(self, tmp_path):
+        db = OrgFakeDB(row_counts={"vulnerabilities": 0})
+        ctx = _context(tmp_path, db)
+
+        _, _, _, warnings = orchestrator.download_and_load_files(
+            ctx, "vulnerability", _status(), "k", org_scoped=True, org_label="europe"
+        )
+
+        assert any("export for org 'europe' has no rows" in w and "was kept" in w for w in warnings)
+
+    def test_a_loaded_org_export_carries_no_empty_export_warning(self, tmp_path):
+        ctx = _context(tmp_path, OrgFakeDB())
+
+        _, _, _, warnings = orchestrator.download_and_load_files(
+            ctx, "vulnerability", _status(), "k", org_scoped=True, org_label="europe"
+        )
+
+        assert not any("has no rows" in w for w in warnings)
+
+
+class TestRunDownloadAndLoadForAnOrg:
+    @staticmethod
+    def _track(ctx, export_id, org_label):
+        tracker = ctx.tracker()
+        try:
+            tracker.save_export(
+                export_id=export_id,
+                status="DOWNLOADING",
+                parquet_urls=[],
+                export_type="vulnerability",
+                org_label=org_label,
+            )
+        finally:
+            tracker.close()
+
+    @staticmethod
+    def _row(ctx, export_id):
+        tracker = ctx.tracker()
+        try:
+            return tracker.get_export_by_id(export_id)
+        finally:
+            tracker.close()
+
+    def test_labelled_export_uses_that_orgs_key_and_loads_org_scoped(self, tmp_path):
+        db = OrgFakeDB()
+        seen_keys = []
+
+        def _download(urls, api_key):
+            seen_keys.append(api_key)
+            return [b"x" * 200 for _ in urls]
+
+        ctx = _context(
+            tmp_path,
+            db,
+            load_config=lambda: {"api_key": "default-key", "endpoint": "https://example.test"},
+            config_for_org=lambda label: {"api_key": f"{label}-key", "endpoint": "https://example.test"},
+            download_all_files=_download,
+        )
+        self._track(ctx, "exp-japan", "japan")
+
+        orchestrator.run_download_and_load(ctx, "exp-japan", "vulnerability")
+
+        row = self._row(ctx, "exp-japan")
+        assert row["status"] == orchestrator.PHASE_COMPLETE
+        assert row["org_label"] == "japan"
+        assert "for org 'japan'" in row["message"]
+        assert seen_keys == ["japan-key"]
+        assert db.load_calls[0]["org_scoped"] is True
+        assert db.load_calls[0]["org_label"] == "japan"
+
+    def test_labelled_export_without_an_org_list_fails_closed(self, tmp_path):
+        """Falling back to the default key would export the wrong tenant under the right name."""
+        db = OrgFakeDB()
+        default_used = []
+
+        def _default_config():
+            default_used.append(True)
+            return {"api_key": "default-key", "endpoint": "https://example.test"}
+
+        ctx = _context(tmp_path, db, load_config=_default_config)
+        self._track(ctx, "exp-japan", "japan")
+
+        orchestrator.run_download_and_load(ctx, "exp-japan", "vulnerability")
+
+        row = self._row(ctx, "exp-japan")
+        assert row["status"] == orchestrator.PHASE_FAILED
+        assert "japan" in row["message"]
+        assert default_used == []
+        assert db.load_calls == []
 
 
 class TestRunSnapshotRefresh:

@@ -7,7 +7,7 @@ allowing reuse of exports from the same day instead of creating new ones.
 
 import json
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from .db_utils import duckdb_connection
@@ -59,6 +59,11 @@ class ExportTracker:
                 # Last phase-transition time. Kept separate from created_at so
                 # a load's progress updates never overwrite its creation time.
                 "ADD COLUMN updated_at TIMESTAMP",
+                # Which configured org this export belongs to. NULL for
+                # single-org use, where the one API key defines the scope.
+                # Part of the same-day reuse key: without it, the second org's
+                # request returns the first org's export.
+                "ADD COLUMN org_label VARCHAR",
             ):
                 try:
                     conn.execute(f"ALTER TABLE exports {column_ddl}")
@@ -67,9 +72,11 @@ class ExportTracker:
                     pass  # nosec B110
 
             # Create index on export_date and export_type for fast lookups
+            # New index name on purpose: IF NOT EXISTS would make a redefinition of
+            # idx_export_date_type a silent no-op on databases that already have it.
             conn.execute("""
-                CREATE INDEX IF NOT EXISTS idx_export_date_type
-                ON exports(export_date, export_type)
+                CREATE INDEX IF NOT EXISTS idx_export_date_type_org
+                ON exports(export_date, export_type, org_label)
             """)
 
             # Multi-chunk load jobs (e.g. a remediation range split into
@@ -77,6 +84,20 @@ class ExportTracker:
             # under a single logical job so the whole range is polled and
             # resumed as one unit. `chunks` holds the ordered per-window plan
             # as JSON: [{start, end, export_id, status}].
+            # One row per org and export type whose region could not be reached, so the
+            # coverage check can tell an outage from an export nobody ran.
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS org_unavailable (
+                    org_label VARCHAR NOT NULL,
+                    export_type VARCHAR NOT NULL,
+                    export_date DATE NOT NULL,
+                    region VARCHAR NOT NULL,
+                    reason VARCHAR NOT NULL,
+                    last_tried TIMESTAMP NOT NULL,
+                    PRIMARY KEY (org_label, export_type)
+                )
+            """)
+
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS export_jobs (
                     job_id VARCHAR PRIMARY KEY,
@@ -92,12 +113,17 @@ class ExportTracker:
                 )
             """)
 
-    def get_today_export(self, export_type: str = "vulnerability") -> Optional[Dict[str, Any]]:
+    def get_today_export(
+        self, export_type: str = "vulnerability", org_label: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
         """
-        Get the most recent completed export from today.
+        Get the most recent completed export from today, for one org.
 
         Args:
             export_type: Type of export to filter by (default: 'vulnerability')
+            org_label: Configured org this export belongs to. None matches only
+                exports recorded without an org, so single-org and multi-org use
+                never hand each other's export back.
 
         Returns:
             Dictionary with export metadata if found, None otherwise
@@ -121,15 +147,17 @@ class ExportTracker:
                     row_count,
                     parquet_urls,
                     local_files,
-                    export_type
+                    export_type,
+                    org_label
                 FROM exports
                 WHERE export_date = ?
                   AND status = 'COMPLETE'
                   AND export_type = ?
+                  AND org_label IS NOT DISTINCT FROM ?
                 ORDER BY created_at DESC
                 LIMIT 1
             """,
-                [today, export_type],
+                [today, export_type, org_label],
             ).fetchone()
 
         if result:
@@ -143,6 +171,7 @@ class ExportTracker:
                 "parquet_urls": result[6],
                 "local_files": result[7],
                 "export_type": result[8],
+                "org_label": result[9],
             }
 
         return None
@@ -155,6 +184,7 @@ class ExportTracker:
         local_files: Optional[List[str]] = None,
         row_count: Optional[int] = None,
         export_type: str = "vulnerability",
+        org_label: Optional[str] = None,
     ):
         """
         Save or update export metadata.
@@ -166,6 +196,8 @@ class ExportTracker:
             local_files: List of local file paths (optional)
             row_count: Number of rows loaded (optional)
             export_type: Type of export (default: 'vulnerability')
+            org_label: Configured org this export belongs to (optional). Needed so a
+                later download can pick the same org's API key.
         """
         today = date.today()
         now = datetime.now()
@@ -182,15 +214,20 @@ class ExportTracker:
                     row_count,
                     parquet_urls,
                     local_files,
-                    export_type
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    export_type,
+                    org_label
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (export_id) DO UPDATE SET
                     status = EXCLUDED.status,
                     file_count = EXCLUDED.file_count,
                     row_count = EXCLUDED.row_count,
                     parquet_urls = EXCLUDED.parquet_urls,
                     local_files = EXCLUDED.local_files,
-                    export_type = EXCLUDED.export_type
+                    export_type = EXCLUDED.export_type,
+                    -- Sticky on purpose. Later lifecycle upserts (DOWNLOADING, COMPLETE)
+                    -- do not pass a label, and clearing it would both hide the export
+                    -- from its own org and offer it to an unlabelled caller.
+                    org_label = COALESCE(EXCLUDED.org_label, exports.org_label)
             """,
                 [
                     export_id,
@@ -202,6 +239,7 @@ class ExportTracker:
                     parquet_urls,
                     local_files,
                     export_type,
+                    org_label,
                 ],
             )
 
@@ -385,11 +423,11 @@ class ExportTracker:
             if active_job_statuses:
                 placeholders = ", ".join("?" for _ in active_job_statuses)
                 rows = conn.execute(
-                    f"SELECT job_id, start_date, end_date, chunks FROM export_jobs "  # nosec B608
+                    f"SELECT job_id, chunks FROM export_jobs "  # nosec B608
                     f"WHERE status IN ({placeholders})",
                     active_job_statuses,
                 ).fetchall()
-                for job_id, jstart, jend, chunks_json in rows:
+                for job_id, chunks_json in rows:
                     chunks = json.loads(chunks_json) if chunks_json else []
                     loaded = [f"{c['start']} → {c['end']}" for c in chunks if c.get("status") == "loaded"]
                     missing = [f"{c['start']} → {c['end']}" for c in chunks if c.get("status") != "loaded"]
@@ -454,7 +492,8 @@ class ExportTracker:
                     export_type,
                     phase_detail,
                     message,
-                    updated_at
+                    updated_at,
+                    org_label
                 FROM exports
                 WHERE export_id = ?
             """,
@@ -475,6 +514,7 @@ class ExportTracker:
                 "phase_detail": result[9],
                 "message": result[10],
                 "updated_at": result[11],
+                "org_label": result[12],
             }
 
         return None
@@ -492,7 +532,7 @@ class ExportTracker:
         """
         sql = """
             SELECT export_id, export_date, created_at, status, file_count, row_count,
-                   export_type, phase_detail
+                   export_type, phase_detail, org_label
             FROM exports
         """
         params: list = []
@@ -517,9 +557,45 @@ class ExportTracker:
                 "row_count": row[5],
                 "export_type": row[6],
                 "phase_detail": row[7],
+                "org_label": row[8],
             }
             for row in results
         ]
+
+    def record_unavailable(self, org_label: str, export_type: str, region: str, reason: str) -> None:
+        """Record that an org's region could not be reached today, replacing any earlier outage."""
+        with duckdb_connection(self.db_path) as conn:
+            conn.execute(
+                """
+                INSERT INTO org_unavailable (org_label, export_type, export_date, region, reason, last_tried)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (org_label, export_type) DO UPDATE SET
+                    export_date = EXCLUDED.export_date,
+                    region = EXCLUDED.region,
+                    reason = EXCLUDED.reason,
+                    last_tried = EXCLUDED.last_tried
+                """,
+                [org_label, export_type, date.today(), region, reason, datetime.now(timezone.utc).replace(tzinfo=None)],
+            )
+
+    def clear_unavailable(self, org_label: str, export_type: str) -> None:
+        """Forget an org's outage once its region answers again."""
+        with duckdb_connection(self.db_path) as conn:
+            conn.execute(
+                "DELETE FROM org_unavailable WHERE org_label = ? AND export_type = ?", [org_label, export_type]
+            )
+
+    def get_unavailable_today(self, export_type: str) -> Dict[str, Dict[str, Any]]:
+        """Return today's outages by org label, each with its region, reason, and last_tried (UTC)."""
+        with duckdb_connection(self.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT org_label, region, reason, last_tried FROM org_unavailable
+                WHERE export_type = ? AND export_date = ?
+                """,
+                [export_type, date.today()],
+            ).fetchall()
+        return {row[0]: {"region": row[1], "reason": row[2], "last_tried": row[3]} for row in rows}
 
     def close(self):
         """No-op — connections are short-lived and released per-operation."""

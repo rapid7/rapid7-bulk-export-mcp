@@ -803,11 +803,15 @@ class TestWriteToolsFailClosedWithoutKey:
         lambda: mcp_server.start_rapid7_export(export_type="vulnerability"),
         lambda: mcp_server.download_rapid7_export(export_id="exp-1", export_type="vulnerability"),
         lambda: mcp_server.purge_rapid7_data(),
+        lambda: mcp_server.start_rapid7_multi_org_export(export_type="vulnerability"),
+        lambda: mcp_server.check_rapid7_multi_org_export(export_type="vulnerability", wait_seconds=0),
+        lambda: mcp_server.compact_rapid7_database(),
     ]
 
     @pytest.mark.parametrize("call", WRITE_TOOLS)
     def test_write_tool_fails_closed(self, monkeypatch, call):
         monkeypatch.setattr(mcp_server, "key_configured", lambda: False)
+        monkeypatch.delenv("RAPID7_ORGS_FILE", raising=False)
 
         result = call()
 
@@ -820,11 +824,40 @@ class TestWriteToolsFailClosedWithoutKey:
         the tool stringified. If a tool ever let load_config()'s ValueError
         surface instead of the guard, its wording would leak through here."""
         monkeypatch.setattr(mcp_server, "key_configured", lambda: False)
+        monkeypatch.delenv("RAPID7_ORGS_FILE", raising=False)
 
         result = call()
 
         assert "Traceback" not in result
         assert "RAPID7_API_KEY not found" not in result
+
+
+class TestWritePreconditionAcceptsOrgList:
+    """A multi-org setup holds one key per org and may have no single default key,
+    so a configured org list must open the write tools. A replica with neither a
+    key nor an org list must still fail closed."""
+
+    @pytest.mark.parametrize(
+        ("single_key", "orgs_file", "refused"),
+        [
+            (False, None, True),
+            (False, "", True),
+            (False, "/path/to/orgs.json", True),
+            (True, None, False),
+            (True, "/path/to/orgs.json", False),
+        ],
+    )
+    def test_write_precondition(self, monkeypatch, single_key, orgs_file, refused):
+        monkeypatch.setattr(mcp_server, "key_configured", lambda: single_key)
+        if orgs_file is None:
+            monkeypatch.delenv("RAPID7_ORGS_FILE", raising=False)
+        else:
+            monkeypatch.setenv("RAPID7_ORGS_FILE", orgs_file)
+
+        result = mcp_server._write_precondition()
+
+        assert (result == mcp_server._NO_KEY_MESSAGE) is refused
+        assert (result is None) is not refused
 
 
 class TestToolErrorStringsDoNotLeakKey:

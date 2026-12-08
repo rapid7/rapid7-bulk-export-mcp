@@ -24,6 +24,7 @@ build into a database path of its choosing rather than mutating the live one.
 
 import datetime as _dt
 import json
+import logging
 import shutil
 import sys
 import tempfile
@@ -62,6 +63,8 @@ from .export_manager import (
     poll_until_complete as _poll_until_complete,
 )
 from .export_tracker import ExportTracker
+from .risk_score import UNAVAILABLE as _RISK_SCORE_UNAVAILABLE
+from .risk_score import RiskScoreResult
 
 # Local load-phase values written to the tracker's `status` column. These
 # describe THIS process's download+load progress, distinct from the Rapid7
@@ -87,9 +90,23 @@ JOB_FAILED = "FAILED"  # at least one chunk failed; loaded chunks remain
 _IN_PROGRESS_RETRY_SECS = 30
 _IN_PROGRESS_MAX_WAIT_SECS = 20 * 60
 
+# Loads of many orgs run in parallel. This spreads their score calls so they do not reach the service at once.
+_RISK_SCORE_MAX_CONCURRENT = 3
+_risk_score_slots = threading.BoundedSemaphore(_RISK_SCORE_MAX_CONCURRENT)
+
 # Export types a full refresh can produce, in the order refresh_all runs them:
 # snapshot types first, then the remediation range appended alongside them.
 VALID_REFRESH_TYPES = ("vulnerability", "policy", "asset_software", "remediation")
+
+# Export types that can be loaded per org today. The bulk export API scopes every
+# export to the org in the calling token, so multi-org means one export per org
+# unioned locally on orgId. Only 'vulnerability' qualifies so far:
+#   policy         — its SQL selects shared content rows with a NULL orgId, which
+#                    cannot be attributed to a tenant and would duplicate per org.
+#   remediation    — loads with append=True across date windows, which is mutually
+#                    exclusive with the org-scoped replace.
+#   asset_software — not needed for exposure reporting.
+MULTI_ORG_EXPORT_TYPES = ("vulnerability",)
 
 
 @dataclass
@@ -107,8 +124,6 @@ class OrchestratorContext:
             never run concurrently with a table being dropped/recreated.
         get_db: Return the current shared database handle, or None.
         ensure_db: Open the shared database if it is not open yet and return it.
-        set_db: Replace the shared database handle (used when building into a
-            fresh ``db_path``).
         load_config: Load and validate the Rapid7 configuration.
         get_export_status: Fetch an export's platform-side status.
         download_all_files: Download the given parquet URLs.
@@ -119,13 +134,19 @@ class OrchestratorContext:
         download_and_load: The download+route+load step; injected as a seam so a
             caller can wrap it (the tools expose it as a patch point).
         in_progress_retry_secs: Backoff between remediation create retries.
+        config_for_org: Return the configuration for one labelled org. None means
+            the caller has no org list, and a labelled export then fails closed.
+        refresh_kev: Bring the stored CISA KEV catalogue up to date, given the database
+            path and a write lock. Runs only after an org-scoped vulnerability load. None
+            turns it off.
+        fetch_risk_score: Fetch one org's risk score, given that org's configuration. Runs
+            only after an org-scoped vulnerability load. None turns it off.
     """
 
     data_dir: Path
     db_lock: threading.RLock
     get_db: Callable[[], Optional[VulnerabilityDatabase]]
     ensure_db: Callable[[], VulnerabilityDatabase]
-    set_db: Callable[[Optional[VulnerabilityDatabase]], None]
     load_config: Callable[[], dict] = _load_config
     get_export_status: Callable[..., dict] = _get_export_status
     download_all_files: Callable[..., list] = _download_all_files
@@ -134,6 +155,9 @@ class OrchestratorContext:
     snapshot_creators: Optional[dict] = None
     download_and_load: Optional[Callable[..., tuple]] = None
     in_progress_retry_secs: float = _IN_PROGRESS_RETRY_SECS
+    config_for_org: Optional[Callable[[str], dict]] = None
+    refresh_kev: Optional[Callable[..., str]] = None
+    fetch_risk_score: Optional[Callable[[dict], RiskScoreResult]] = None
 
     def tracker(self) -> ExportTracker:
         """Open a tracker handle on the standard tracking database."""
@@ -146,6 +170,8 @@ def download_and_load_files(
     status_info: dict,
     api_key: str,
     on_downloaded=None,
+    org_scoped: bool = False,
+    org_label: Optional[str] = None,
 ) -> tuple:
     """Download an export's parquet files and load them into DuckDB.
 
@@ -153,8 +179,11 @@ def download_and_load_files(
     orchestrator so the download/route/load path is not forked. Acquires
     the db lock around the load. If provided, on_downloaded() is called once
     the files are actually downloaded and before the load begins, so a
-    caller can record the LOADING phase honestly. Returns (row_count,
-    row_counts, stats, validation_warnings).
+    caller can record the LOADING phase honestly. When org_scoped is set, the load
+    replaces only the rows of the orgs present in the files, so loading one org does
+    not discard the orgs already loaded. org_label names the org in the warning when its
+    export has no rows. Returns (row_count, row_counts, stats,
+    validation_warnings).
     """
     parquet_urls = status_info["parquetFiles"]
     file_data = ctx.download_all_files(parquet_urls, api_key)
@@ -185,7 +214,19 @@ def download_and_load_files(
                 if len(data) < 100:
                     validation_warnings.append(f"File {i + 1} (prefix={prefix}): unusually small ({len(data)} bytes)")
 
-            if export_type == "policy":
+            # org_scoped is checked first and fails closed. If it were ordered after the
+            # per-type branches, a labelled export carrying a mismatched export_type
+            # would fall into a snapshot branch, and the snapshot would drop the table
+            # and take every other org's rows with it.
+            if org_scoped:
+                if export_type not in MULTI_ORG_EXPORT_TYPES:
+                    raise ValueError(
+                        f"Refusing to load export_type '{export_type}' for a single org: "
+                        f"only {', '.join(MULTI_ORG_EXPORT_TYPES)} can be loaded per org, and any "
+                        f"other mode would replace the whole table and discard the other orgs."
+                    )
+                row_counts = db.load_parquet_files_by_prefix(prefix_file_map, org_scoped=True, org_label=org_label)
+            elif export_type == "policy":
                 row_counts = db.load_parquet_files_by_prefix(prefix_file_map, skip_prefixes={"asset"})
             elif export_type == "remediation":
                 row_counts = db.load_parquet_files_by_prefix(prefix_file_map, append=True)
@@ -193,6 +234,13 @@ def download_and_load_files(
                 row_counts = db.load_parquet_files_by_prefix(prefix_file_map)
 
             row_count = sum(row_counts.values())
+            if org_scoped and row_count == 0:
+                who = f"org '{org_label}'" if org_label else "this org"
+                validation_warnings.append(
+                    f"⚠️  The export for {who} has no rows, so it names no org and nothing was "
+                    f"replaced. Any data previously loaded for it was kept. If the org should "
+                    f"have data, check that its key still reaches the right org."
+                )
             if row_count == 0 and len(file_data) > 0:
                 validation_warnings.append(
                     f"⚠️  {len(file_data)} file(s) downloaded but 0 rows loaded. "
@@ -231,7 +279,21 @@ def run_download_and_load(ctx: OrchestratorContext, export_id: str, export_type:
     """
     tracker = ctx.tracker()
     try:
-        config = ctx.load_config()
+        # The org this export belongs to was recorded when it was created. It selects
+        # both the credential (an export id is only visible to its own org's key) and
+        # the org-scoped load mode.
+        existing = tracker.get_export_by_id(export_id)
+        org_label = existing.get("org_label") if existing else None
+
+        if org_label is None:
+            config = ctx.load_config()
+        elif ctx.config_for_org is None:
+            raise ValueError(
+                f"Export '{export_id}' belongs to org '{org_label}', but no org list is "
+                f"configured. Refusing to load it with the default credential."
+            )
+        else:
+            config = ctx.config_for_org(org_label)
         status_info = ctx.get_export_status(config, export_id)
         parquet_urls = status_info["parquetFiles"]
 
@@ -250,7 +312,13 @@ def run_download_and_load(ctx: OrchestratorContext, export_id: str, export_type:
             )
 
         row_count, row_counts, stats, validation_warnings = _load_step(
-            ctx, export_type, status_info, config["api_key"], on_downloaded=_mark_loading
+            ctx,
+            export_type,
+            status_info,
+            config["api_key"],
+            on_downloaded=_mark_loading,
+            org_scoped=org_label is not None,
+            org_label=org_label,
         )
         row_info = f"Rows loaded: {row_count}\nPer-table row counts: {json.dumps(row_counts, default=str)}"
 
@@ -258,8 +326,10 @@ def run_download_and_load(ctx: OrchestratorContext, export_id: str, export_type:
         if validation_warnings:
             warnings_section = "\nValidation Warnings:\n" + "\n".join(f"  {w}" for w in validation_warnings) + "\n"
 
+        loaded_for = f" for org '{org_label}'" if org_label else ""
+        no_rows = ", but with 0 rows" if row_count == 0 else ""
         message = (
-            f"✓ {export_type.capitalize()} data loaded successfully.\n\n"
+            f"✓ {export_type.capitalize()} data loaded successfully{loaded_for}{no_rows}.\n\n"
             f"Export ID: {export_id}\n"
             f"Files processed: {len(parquet_urls)}\n"
             f"{row_info}\n"
@@ -275,8 +345,20 @@ def run_download_and_load(ctx: OrchestratorContext, export_id: str, export_type:
             parquet_urls=parquet_urls,
             row_count=row_count,
             export_type=export_type,
+            org_label=org_label,
         )
         tracker.set_phase(export_id, PHASE_COMPLETE, phase_detail=None, message=message, row_count=row_count)
+        # After COMPLETE is recorded, so a slow or failed catalogue refresh can never hold the
+        # load in LOADING or fail it. Its note is added to the finished message.
+        if org_label is not None and export_type == "vulnerability":
+            kev_note = _refresh_kev(ctx)
+            if kev_note:
+                tracker.set_phase(
+                    export_id, PHASE_COMPLETE, phase_detail=None, message=f"{message}\n{kev_note}", row_count=row_count
+                )
+            # An export with no rows names no org, so its score cannot be attributed to one.
+            if row_count > 0:
+                _record_risk_score(ctx, org_label, config)
 
     except Exception as e:
         error_text = f"{e}\n{traceback.format_exc()}"
@@ -294,6 +376,57 @@ def run_download_and_load(ctx: OrchestratorContext, export_id: str, export_type:
         tracker.set_phase(export_id, PHASE_FAILED, phase_detail=None, message=_redact_secret(message))
     finally:
         tracker.close()
+
+
+def _refresh_kev(ctx: OrchestratorContext) -> str:
+    """Refresh the CISA KEV catalogue after a multi-org load. Never raises, so it cannot fail the load."""
+    try:
+        db = ctx.get_db()
+        if ctx.refresh_kev is None or db is None:
+            return ""
+        status = ctx.refresh_kev(db.db_path, write_lock=ctx.db_lock)
+        return "CISA KEV catalogue: " + ("updated.\n" if status == "updated" else "already up to date.\n")
+    except Exception as e:
+        reason = _redact_secret(str(e))
+        logging.getLogger(__name__).warning("CISA KEV catalogue refresh failed: %s", reason)
+        return (
+            f"⚠️  CISA KEV catalogue not refreshed: {reason} The report keeps its stand-ins for KEV "
+            "until a refresh succeeds.\n"
+        )
+
+
+def _record_risk_score(ctx: OrchestratorContext, org_label: str, config: dict) -> None:
+    """Fetch and store one org's risk score after its load. Never raises, so it cannot fail the load.
+
+    The score is keyed on the org ID the load paired with this label, so it joins the rows the
+    report names. A label paired with no ID or several cannot say whose score it is, so nothing
+    is stored. Logs carry only the exception type, because a message can carry a key.
+    """
+    if ctx.fetch_risk_score is None:
+        return
+    log = logging.getLogger(__name__)
+    try:
+        with _risk_score_slots:
+            result = ctx.fetch_risk_score(config)
+    except Exception as e:
+        log.warning("Organisation risk score fetch failed for org '%s' (%s)", org_label, type(e).__name__)
+        result = RiskScoreResult(_RISK_SCORE_UNAVAILABLE, None)
+    try:
+        with ctx.db_lock:
+            db = ctx.get_db()
+            if db is None:
+                return
+            org_ids = [org_id for org_id, label in db.get_org_labels().items() if label == org_label]
+            if len(org_ids) != 1:
+                log.warning(
+                    "Organisation risk score not stored for org '%s': its label names %d org IDs, not 1",
+                    org_label,
+                    len(org_ids),
+                )
+                return
+            db.record_org_risk_score(org_ids[0], result)
+    except Exception as e:
+        log.warning("Organisation risk score not stored for org '%s' (%s)", org_label, type(e).__name__)
 
 
 def create_remediation_chunk_waiting(ctx: OrchestratorContext, config: dict, chunk_start: str, chunk_end: str) -> str:
@@ -486,7 +619,6 @@ def _foreground_context(db_path: str, data_dir: Path, **overrides) -> Orchestrat
         db_lock=threading.RLock(),
         get_db=lambda: holder["db"],
         ensure_db=_ensure,
-        set_db=lambda value: holder.__setitem__("db", value),
         **overrides,
     )
 

@@ -1,5 +1,6 @@
 """Unit tests for the configuration module."""
 
+import json
 import os
 from unittest.mock import MagicMock, patch
 
@@ -10,6 +11,8 @@ from src.config import (
     _get_key_from_keychain,
     key_configured,
     load_config,
+    load_org_configs,
+    load_org_labels,
     redact_secret,
 )
 
@@ -126,6 +129,148 @@ class TestKeychainFallback:
         assert result is None
 
 
+class TestLoadOrgConfigs:
+    """Tests for load_org_configs(), which supplies one credential per organization."""
+
+    @staticmethod
+    def _write_orgs(tmp_path, orgs):
+        path = tmp_path / "orgs.json"
+        path.write_text(json.dumps({"orgs": orgs}), encoding="utf-8")
+        return str(path)
+
+    def test_falls_back_to_single_org_when_file_unset(self):
+        """With no orgs file, the single-org config is returned as a one-entry list."""
+        with patch.dict(os.environ, {"RAPID7_API_KEY": "single-key", "RAPID7_REGION": "eu"}, clear=True):
+            configs = load_org_configs()
+
+        assert len(configs) == 1
+        assert configs[0]["label"] is None
+        assert configs[0]["api_key"] == "single-key"
+        assert configs[0]["region"] == "eu"
+
+    def test_loads_one_credential_per_org(self, tmp_path):
+        """Each org resolves its own key and endpoint."""
+        orgs_file = self._write_orgs(
+            tmp_path,
+            [
+                {"label": "northern-retail", "key_ref": "R7_KEY_NR", "region": "us"},
+                {"label": "payments", "key_ref": "R7_KEY_PAY", "region": "eu"},
+            ],
+        )
+        env = {
+            "RAPID7_ORGS_FILE": orgs_file,
+            "R7_KEY_NR": "key-nr",
+            "R7_KEY_PAY": "key-pay",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            configs = load_org_configs()
+
+        assert [c["label"] for c in configs] == ["northern-retail", "payments"]
+        assert [c["api_key"] for c in configs] == ["key-nr", "key-pay"]
+        assert configs[1]["endpoint"] == REGION_ENDPOINTS["eu"]
+
+    @pytest.mark.parametrize(
+        ("region", "endpoint"),
+        [
+            ("me1", "https://me1.api.insight.rapid7.com/export/graphql"),
+            ("aps2", "https://aps2.api.insight.rapid7.com/export/graphql"),
+        ],
+    )
+    def test_an_org_in_the_middle_east_or_india_region_resolves(self, tmp_path, region, endpoint):
+        orgs_file = self._write_orgs(tmp_path, [{"label": "one", "key_ref": "R7_KEY_ONE", "region": region}])
+        with patch.dict(os.environ, {"RAPID7_ORGS_FILE": orgs_file, "R7_KEY_ONE": "key-one"}, clear=True):
+            [config] = load_org_configs()
+
+        assert (config["region"], config["endpoint"]) == (region, endpoint)
+
+    def test_region_defaults_to_environment(self, tmp_path):
+        """An org without a region inherits RAPID7_REGION."""
+        orgs_file = self._write_orgs(tmp_path, [{"label": "one", "key_ref": "R7_KEY_ONE"}])
+        env = {"RAPID7_ORGS_FILE": orgs_file, "R7_KEY_ONE": "key-one", "RAPID7_REGION": "ca"}
+        with patch.dict(os.environ, env, clear=True):
+            configs = load_org_configs()
+
+        assert configs[0]["region"] == "ca"
+
+    def test_duplicate_label_is_rejected(self, tmp_path):
+        """Labels key the export cache, so a repeat would silently overwrite an org."""
+        orgs_file = self._write_orgs(
+            tmp_path,
+            [
+                {"label": "same", "key_ref": "R7_KEY_A"},
+                {"label": "same", "key_ref": "R7_KEY_B"},
+            ],
+        )
+        env = {"RAPID7_ORGS_FILE": orgs_file, "R7_KEY_A": "a", "R7_KEY_B": "b"}
+        with patch.dict(os.environ, env, clear=True), pytest.raises(ValueError, match="reuses the label"):
+            load_org_configs()
+
+    def test_inline_api_key_is_rejected(self, tmp_path):
+        """Keys must not be written into the orgs file."""
+        orgs_file = self._write_orgs(tmp_path, [{"label": "one", "key_ref": "R7_KEY_ONE", "api_key": "oops"}])
+        with (
+            patch.dict(os.environ, {"RAPID7_ORGS_FILE": orgs_file}, clear=True),
+            pytest.raises(ValueError, match="inline api_key"),
+        ):
+            load_org_configs()
+
+    @patch("src.config._get_key_from_keychain", return_value=None)
+    def test_unresolved_key_names_the_org(self, _mock_keychain, tmp_path):
+        """A missing key fails the whole load and names which org is short.
+
+        Loading a subset of the tenant would report part of the portfolio as all of it.
+        """
+        orgs_file = self._write_orgs(
+            tmp_path,
+            [
+                {"label": "present", "key_ref": "R7_KEY_PRESENT"},
+                {"label": "absent", "key_ref": "R7_KEY_ABSENT"},
+            ],
+        )
+        env = {"RAPID7_ORGS_FILE": orgs_file, "R7_KEY_PRESENT": "here"}
+        with patch.dict(os.environ, env, clear=True), pytest.raises(ValueError) as excinfo:
+            load_org_configs()
+
+        assert "absent" in str(excinfo.value)
+        assert "here" not in str(excinfo.value), "error text must not leak a resolved key"
+
+    def test_two_labels_sharing_one_key_are_rejected(self, tmp_path):
+        """Two labels resolving to the same key would export one org twice.
+
+        Both loads cover the same tenant, the second overwrites the first, and the
+        report looks complete while an org is missing from it.
+        """
+        orgs_file = self._write_orgs(
+            tmp_path,
+            [
+                {"label": "payments", "key_ref": "R7_KEY_PAY"},
+                {"label": "retail", "key_ref": "R7_KEY_RETAIL"},
+            ],
+        )
+        env = {"RAPID7_ORGS_FILE": orgs_file, "R7_KEY_PAY": "same-key", "R7_KEY_RETAIL": "same-key"}
+        with patch.dict(os.environ, env, clear=True), pytest.raises(ValueError) as excinfo:
+            load_org_configs()
+
+        assert "same API key" in str(excinfo.value)
+        assert "same-key" not in str(excinfo.value), "error text must not leak the key"
+
+    def test_invalid_region_is_rejected(self, tmp_path):
+        """An unknown region has no endpoint, so it cannot be exported from."""
+        orgs_file = self._write_orgs(tmp_path, [{"label": "one", "key_ref": "R7_KEY_ONE", "region": "mars"}])
+        env = {"RAPID7_ORGS_FILE": orgs_file, "R7_KEY_ONE": "key-one"}
+        with patch.dict(os.environ, env, clear=True), pytest.raises(ValueError, match="invalid region"):
+            load_org_configs()
+
+    def test_empty_orgs_array_is_rejected(self, tmp_path):
+        """An empty list is a misconfiguration, not a valid zero-org tenant."""
+        orgs_file = self._write_orgs(tmp_path, [])
+        with (
+            patch.dict(os.environ, {"RAPID7_ORGS_FILE": orgs_file}, clear=True),
+            pytest.raises(ValueError, match="non-empty 'orgs' array"),
+        ):
+            load_org_configs()
+
+
 class TestKeyConfigured:
     """Tests for the key_configured() presence check used to fail write tools
     closed on a credential-less replica."""
@@ -174,3 +319,44 @@ class TestRedactSecret:
         with patch.dict(os.environ, {"RAPID7_API_KEY": self.FAKE_KEY}, clear=True):
             text = "a totally benign error message"
             assert redact_secret(text) == text
+
+
+class TestLoadOrgLabels:
+    """load_org_labels() lets coverage run on a server that holds no keys."""
+
+    @staticmethod
+    def _write_orgs(tmp_path, orgs):
+        path = tmp_path / "orgs.json"
+        path.write_text(json.dumps({"orgs": orgs}), encoding="utf-8")
+        return str(path)
+
+    def test_returns_labels_without_resolving_any_key(self, tmp_path):
+        orgs_file = self._write_orgs(
+            tmp_path,
+            [{"label": "fogcutter", "key_ref": "R7_KEY_NOT_SET"}, {"label": "beta", "key_ref": "R7_KEY_ALSO_NOT_SET"}],
+        )
+        with (
+            patch.dict(os.environ, {"RAPID7_ORGS_FILE": orgs_file}, clear=True),
+            patch("src.config._get_key_from_keychain", return_value=None),
+        ):
+            assert load_org_labels() == ["fogcutter", "beta"]
+
+    def test_empty_when_no_org_file_is_configured(self):
+        with patch.dict(os.environ, {}, clear=True):
+            assert load_org_labels() == []
+
+    @pytest.mark.parametrize(
+        ("orgs", "error"),
+        [
+            ([{"label": "a", "key_ref": "K1"}, {"label": "a", "key_ref": "K2"}], "reuses the label"),
+            ([{"label": "a", "key_ref": "K1", "api_key": "inline"}], "inline api_key"),
+            ([], "non-empty 'orgs' array"),
+        ],
+    )
+    def test_rejects_a_malformed_org_file(self, tmp_path, orgs, error):
+        orgs_file = self._write_orgs(tmp_path, orgs)
+        with (
+            patch.dict(os.environ, {"RAPID7_ORGS_FILE": orgs_file}, clear=True),
+            pytest.raises(ValueError, match=error),
+        ):
+            load_org_labels()
