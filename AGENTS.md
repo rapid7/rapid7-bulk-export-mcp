@@ -43,15 +43,18 @@ make help        # list all targets
 **Version management**
 ```bash
 make version                  # print current version
-make check-version            # verify manifest.json, pyproject.toml, plugin.json, SKILL.md are in sync
-make bump-version V=0.5.0     # bump all version files (manifest.json, pyproject.toml, plugin.json, SKILL.md) atomically + uv lock
+make check-version            # verify manifest.json, pyproject.toml, SKILL.md, both plugin manifests and both wheel URLs are in sync
+make bump-version V=0.5.0     # bump all version files atomically, re-pin both plugin wheel URLs, uv lock
 ```
+
+**Plugin** (`plugins/rapid7-bulk-export/`, Claude Code marketplace in `.claude-plugin/marketplace.json`): one folder is both the Kiro power (Agent Plugins `plugin.json` + `mcp.json`) and the Claude Code plugin (`.claude-plugin/plugin.json` + `.mcp.json`). Both clients install only this folder, so the skill and icon live there, and nothing inside it may symlink outside it. The root `icon-light.png` is a symlink to the plugin icon for MCPB; never replace it with a copy. Both server files run `uvx` from the release wheel for the current version, so the wheel URL 404s until that release is published.
 
 **Packaging and release**
 ```bash
-make package          # build .mcpb bundle + skill zip (requires mcpb: npm install -g @anthropic-ai/mcpb)
+make package          # build .mcpb bundle + skill zip + wheel (requires mcpb: npm install -g @anthropic-ai/mcpb)
 make package-mcpb     # .mcpb bundle only
 make package-skill    # skill zip only
+make package-wheel    # Python wheel only (dist/), the asset the Claude plugin runs
 make release          # check-version + package + create GitHub release (requires gh CLI + GH_TOKEN)
 make clean            # remove build artifacts
 ```
@@ -277,7 +280,7 @@ make test       # must pass
 
 ## Pull requests
 
-Before opening a PR, bump the version — CI will fail if `manifest.json`, `pyproject.toml`, `plugin.json`, and `SKILL.md` are out of sync or unchanged from the last release:
+Before opening a PR, bump the version — CI will fail if `manifest.json`, `pyproject.toml`, `SKILL.md` and the plugin (both `plugin.json` files under `plugins/rapid7-bulk-export/` and the wheel URL in its `mcp.json` and `.mcp.json`) are out of sync or unchanged from the last release:
 
 ```bash
 make bump-version V=x.y.z   # bumps all version files and runs uv lock atomically

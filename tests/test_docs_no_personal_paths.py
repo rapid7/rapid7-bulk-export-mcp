@@ -9,7 +9,7 @@ PERSONAL_HOME = re.compile(r"/Users/(?!<you>|you\b)[A-Za-z0-9_.-]+")
 
 def _shipped_files():
     files = [ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "manifest.json"]
-    for folder in ("docs", "skills"):
+    for folder in ("docs", "plugins"):
         files.extend(p for p in (ROOT / folder).rglob("*") if p.is_file() and p.suffix in {".md", ".json", ".yaml"})
     return [p for p in files if p.exists()]
 

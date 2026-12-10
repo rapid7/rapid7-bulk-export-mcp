@@ -15,14 +15,14 @@ An agent skill is a markdown file that gives AI assistants (like Kiro) knowledge
 
 ### For Kiro
 
-Copy the skill file to your Kiro skills directory:
+The Kiro power installs this skill together with the MCP server; see the [main README](https://github.com/rapid7/rapid7-bulk-export-mcp#readme). To install the skill on its own, unzip `rapid7-bulk-export-skill-<version>.zip` from the [latest release](https://github.com/rapid7/rapid7-bulk-export-mcp/releases/latest) into a `rapid7-bulk-export` skill directory, so `SKILL.md` and `references/` stay together:
 
 ```bash
 # User-level (available in all workspaces)
-cp SKILL.md ~/.kiro/skills/rapid7-bulk-export.md
+unzip rapid7-bulk-export-skill-<version>.zip -d ~/.kiro/skills/rapid7-bulk-export
 
 # Workspace-level (only in current workspace)
-cp SKILL.md .kiro/skills/rapid7-bulk-export.md
+unzip rapid7-bulk-export-skill-<version>.zip -d .kiro/skills/rapid7-bulk-export
 ```
 
 ### For Other AI Assistants
@@ -130,15 +130,7 @@ The skill cannot run queries or read your data by itself. The MCP server does th
 
 ## Updating
 
-To update the skill:
-
-```bash
-# Download new version
-curl -O https://raw.githubusercontent.com/rapid7/rapid7-bulk-export-mcp/main/skills/rapid7-bulk-export/SKILL.md
-
-# Copy to skills directory
-cp SKILL.md ~/.kiro/skills/rapid7-bulk-export.md
-```
+With the Claude Code plugin, run `claude plugin update rapid7-bulk-export@rapid7`. With the Kiro power, install it again from the same folder URL. Otherwise, unzip `rapid7-bulk-export-skill-<version>.zip` from the [latest release](https://github.com/rapid7/rapid7-bulk-export-mcp/releases/latest) over your installed copy.
 
 ## Related Resources
 

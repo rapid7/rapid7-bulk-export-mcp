@@ -7,7 +7,8 @@ import pytest
 
 from src import mcp_server
 
-SKILL = Path(__file__).resolve().parents[1] / "skills" / "rapid7-bulk-export" / "SKILL.md"
+ROOT = Path(__file__).resolve().parents[1]
+SKILL = ROOT / "plugins" / "rapid7-bulk-export" / "skills" / "rapid7-bulk-export" / "SKILL.md"
 MISSING = ["CISA KEV", "0 to 1000", "trends", "MTTR"]
 
 

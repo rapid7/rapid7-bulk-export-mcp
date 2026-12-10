@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.9.1
+
+### Added
+
+- **Claude Code plugin.** `plugins/rapid7-bulk-export/` is a Claude Code plugin with the MCP
+  server and the agent skill, listed in a marketplace at `.claude-plugin/marketplace.json`.
+  Install it with `/plugin install rapid7-bulk-export --marketplace rapid7/rapid7-bulk-export-mcp`
+  (Claude Code v2.1.275 or later).
+  Set the API key and region with the plugin's **Configure options** in `/plugin`; Claude Code
+  keeps the key in the system's secure credential store. The server runs with `uvx` from the wheel on the
+  matching GitHub release.
+- **Wheel release asset.** Each release attaches
+  `rapid7_vulnerability_export-<version>-py3-none-any.whl`, with build provenance.
+
+### Changed
+
+- **More version checks.** `make check-version` and `make bump-version` also cover the
+  Claude plugin's version and the release wheel its server runs.
+- **The Kiro power moved into the plugin folder.** `plugins/rapid7-bulk-export/` now holds the
+  Agent Plugins `plugin.json` and `mcp.json` beside the Claude Code files, with one copy of the
+  skill and icon. Install the power from
+  `https://github.com/rapid7/rapid7-bulk-export-mcp/tree/main/plugins/rapid7-bulk-export`. If you
+  installed it from the repository root, remove it and install it again from this URL.
+- **The Kiro power runs the server with `uvx` from the release wheel**, so it needs
+  [uv](https://docs.astral.sh/uv/) and no longer needs `rapid7-mcp-server` on your `PATH`.
+- **`icon-light.png` is a symlink to the plugin icon**, which was a byte-identical copy.
+- **The skill README no longer downloads `SKILL.md` with `curl`.** It points to plugin updates
+  and the latest release instead.
+- **The Claude Code README section installs the plugin.** Manual setup stays as an
+  alternative, without the `curl` skill download.
+
 ## 0.9.0
 
 ### Added

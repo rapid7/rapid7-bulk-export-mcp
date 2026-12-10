@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "rapid7-bulk-export": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "https://github.com/rapid7/rapid7-bulk-export-mcp/releases/download/v0.9.1/rapid7_vulnerability_export-0.9.1-py3-none-any.whl",
+        "rapid7-mcp-server"
+      ],
+      "env": {
+        "RAPID7_API_KEY": "${user_config.api_key}",
+        "RAPID7_REGION": "${user_config.region}"
+      }
+    }
+  }
+}

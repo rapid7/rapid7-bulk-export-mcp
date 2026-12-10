@@ -62,6 +62,11 @@ jobs:
       - name: Install mcpb CLI
         run: npm install -g @anthropic-ai/mcpb@2.1.2
 
+      # The Claude plugin's server runs the wheel attached to this release.
+      - uses: astral-sh/setup-uv@22695119d769bdb6f7032ad67b9bca0ef8c4a174 # v5.4.0
+        with:
+          enable-cache: false
+
       - name: Build release artifacts
         run: make package
 
@@ -71,6 +76,7 @@ jobs:
           subject-path: |
             *.mcpb
             rapid7-bulk-export-skill-${{ steps.version.outputs.version }}.zip
+            dist/rapid7_vulnerability_export-${{ steps.version.outputs.version }}-py3-none-any.whl
 
       - name: Create GitHub release
         env:

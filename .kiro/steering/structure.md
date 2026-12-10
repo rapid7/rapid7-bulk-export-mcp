@@ -27,10 +27,15 @@ rapid7-bulk-export-mcp/
 │   ├── risk_score.py             # Fetches the organisation risk score
 │   └── risk_score_coverage.py    # Which orgs have a risk score, and why not
 ├── tests/                        # Test suite (pytest), one or more test files per module
-├── plugin.json                   # Agent Plugins manifest (name, version, activation keywords)
-├── mcp.json                      # Agent Plugins stdio server declaration
-├── skills/                       # Agent Plugins skill bundle
-│   └── rapid7-bulk-export/       # SKILL.md + README + references/analysis-workflows.md
+├── icon-light.png -> plugins/rapid7-bulk-export/.claude-plugin/icon.png  # MCPB icon (symlink)
+├── icon-dark.png                 # MCPB dark-theme icon
+├── .claude-plugin/marketplace.json  # Claude Code marketplace listing the plugin below
+├── plugins/rapid7-bulk-export/   # One plugin folder for both Kiro (Agent Plugins) and Claude Code
+│   ├── plugin.json               # Agent Plugins manifest (name, version, activation keywords)
+│   ├── mcp.json                  # Agent Plugins server: uvx from the release wheel
+│   ├── .claude-plugin/           # Claude plugin.json (userConfig for key and region) + icon.png
+│   ├── .mcp.json                 # Claude server: uvx from the release wheel, key and region from userConfig
+│   └── skills/rapid7-bulk-export/  # SKILL.md + README + references/analysis-workflows.md
 ├── docs/                         # Guides (authentication, organizations, hosting) and demo GIFs
 ├── run_server.py                 # Thin entry point for MCPB/uv direct execution
 ├── pyproject.toml                # Package metadata, dependencies, tool config

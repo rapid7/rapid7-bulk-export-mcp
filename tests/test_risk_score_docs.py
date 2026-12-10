@@ -10,7 +10,7 @@ from src import mcp_server
 from src.risk_score_coverage import REASONS
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILL = ROOT / "skills" / "rapid7-bulk-export" / "SKILL.md"
+SKILL = ROOT / "plugins" / "rapid7-bulk-export" / "skills" / "rapid7-bulk-export" / "SKILL.md"
 AGENTS = ROOT / "AGENTS.md"
 QUALIFIER = "no organization has a current score"
 

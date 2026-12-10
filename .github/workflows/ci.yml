@@ -27,9 +27,8 @@ jobs:
         run: |
           CHANGED=$(git diff --name-only origin/main...HEAD -- \
             src/ \
-            skills/ \
-            plugin.json \
-            mcp.json \
+            plugins/ \
+            .claude-plugin/ \
             pyproject.toml \
             manifest.json \
             requirements.txt)
@@ -74,7 +73,7 @@ jobs:
           curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 30 \
             https://agent-plugins.org/schemas/1.0.0/mcp.schema.json -o /tmp/mcp.schema.json
 
-      - name: Validate plugin.json and mcp.json
+      - name: Validate the plugin's plugin.json and mcp.json
         run: |
           uv run --group dev python - <<'PY'
           import json
@@ -83,8 +82,8 @@ jobs:
           import jsonschema
 
           checks = [
-              ("plugin.json", "/tmp/plugin.schema.json"),
-              ("mcp.json", "/tmp/mcp.schema.json"),
+              ("plugins/rapid7-bulk-export/plugin.json", "/tmp/plugin.schema.json"),
+              ("plugins/rapid7-bulk-export/mcp.json", "/tmp/mcp.schema.json"),
           ]
           failed = False
           for instance_path, schema_path in checks:
@@ -100,6 +99,29 @@ jobs:
                   print(f"FAIL: {instance_path}: {exc.message}")
           sys.exit(1 if failed else 0)
           PY
+
+  claude-plugin:
+    name: Claude plugin validation
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '22'
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.334
+
+      - name: Validate the marketplace and plugin
+        run: |
+          claude plugin validate --strict .
+          claude plugin validate --strict --profile directory ./plugins/rapid7-bulk-export
 
   lint:
     name: Lint
