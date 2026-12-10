@@ -1,0 +1,15 @@
+{
+  "name": "rapid7",
+  "owner": {
+    "name": "Rapid7",
+    "url": "https://github.com/rapid7"
+  },
+  "description": "Rapid7 plugins for Claude Code",
+  "plugins": [
+    {
+      "name": "rapid7-bulk-export",
+      "source": "./plugins/rapid7-bulk-export",
+      "description": "Export and analyze Rapid7 InsightVM vulnerability, asset, policy, and remediation data via SQL queries"
+    }
+  ]
+}

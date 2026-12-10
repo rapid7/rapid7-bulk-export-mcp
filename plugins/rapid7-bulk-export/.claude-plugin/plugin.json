@@ -1,0 +1,62 @@
+{
+  "name": "rapid7-bulk-export",
+  "displayName": "Rapid7 Bulk Export",
+  "version": "0.9.1",
+  "description": "Export and analyze Rapid7 InsightVM vulnerability, asset, policy, and remediation data via SQL queries",
+  "author": {
+    "name": "Rapid7",
+    "url": "https://github.com/rapid7/rapid7-bulk-export-mcp"
+  },
+  "homepage": "https://github.com/rapid7/rapid7-bulk-export-mcp",
+  "repository": "https://github.com/rapid7/rapid7-bulk-export-mcp",
+  "license": "MIT",
+  "keywords": [
+    "rapid7",
+    "insightvm",
+    "vulnerability",
+    "security",
+    "bulk-export",
+    "cve",
+    "epss",
+    "compliance",
+    "remediation"
+  ],
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/rapid7/rapid7-bulk-export-mcp#readme",
+  "supportUrl": "https://github.com/rapid7/rapid7-bulk-export-mcp/issues",
+  "network": {
+    "hosts": [
+      "github.com",
+      "*.githubusercontent.com",
+      "pypi.org",
+      "files.pythonhosted.org",
+      "*.api.insight.rapid7.com",
+      "www.cisa.gov"
+    ]
+  },
+  "userConfig": {
+    "api_key": {
+      "type": "string",
+      "title": "Rapid7 API key",
+      "description": "Rapid7 Insight platform API key with Bulk Export access. Leave empty only when you configure several organizations with rapid7-orgs.",
+      "sensitive": true
+    },
+    "region": {
+      "type": "string",
+      "title": "Rapid7 region",
+      "description": "Insight platform region your organization is hosted in",
+      "options": [
+        "us",
+        "us2",
+        "us3",
+        "eu",
+        "ca",
+        "au",
+        "ap",
+        "me1",
+        "aps2"
+      ],
+      "default": "us"
+    }
+  }
+}

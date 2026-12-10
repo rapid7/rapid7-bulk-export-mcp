@@ -133,13 +133,15 @@ Create or edit `.kiro/settings/mcp.json`:
 
 #### Install the Power (MCP + Skill)
 
-This repository is packaged as an [Agent Plugins](https://agent-plugins.org/) power (`plugin.json` + `mcp.json` + `skills/`), so Kiro installs the MCP server declaration and the skill together:
+The `plugins/rapid7-bulk-export/` folder is packaged as an [Agent Plugins](https://agent-plugins.org/) power (`plugin.json` + `mcp.json` + `skills/`), so Kiro installs the MCP server declaration and the skill together. The power runs the server with `uvx` from the wheel on the matching GitHub release, so install [uv](https://docs.astral.sh/uv/) first.
 
 1. Open the Kiro Powers panel → **Add Custom Power**
 2. Select **Import power from GitHub**
-3. Enter the repository URL: `https://github.com/rapid7/rapid7-bulk-export-mcp`
+3. Enter the folder URL: `https://github.com/rapid7/rapid7-bulk-export-mcp/tree/main/plugins/rapid7-bulk-export`
 
-Kiro reads the `keywords` in `plugin.json` and activates the power automatically when you mention terms like "rapid7", "vulnerability", or "remediation". The power's `mcp.json` declares the `rapid7-mcp-server` stdio server; set `RAPID7_API_KEY` and `RAPID7_REGION` in your environment (the server inherits your shell; on macOS it can also read the key from Keychain). If you prefer to configure the MCP server by hand instead of via the power, use the `.kiro/settings/mcp.json` snippet shown above.
+If you installed the power from the repository root before 0.9.1, remove it and install it again from this URL.
+
+Kiro reads the `keywords` in `plugin.json` and activates the power automatically when you mention terms like "rapid7", "vulnerability", or "remediation". Set `RAPID7_API_KEY` and `RAPID7_REGION` in your environment (the server inherits your shell; on macOS it can also read the key from Keychain). If you prefer to configure the MCP server by hand instead of via the power, use the `.kiro/settings/mcp.json` snippet shown above.
 
 #### Verify
 
@@ -152,7 +154,25 @@ Kiro reads the `keywords` in `plugin.json` and activates the power automatically
 <details>
 <summary><b>Claude Code (IDE)</b></summary>
 
-#### Install the MCP Server
+#### Install the Plugin (recommended)
+
+The plugin installs the MCP server and the agent skill together. It needs Claude Code v2.1.275 or later and [uv](https://docs.astral.sh/uv/getting-started/installation/) on your `PATH`; the server runs from the wheel attached to the matching GitHub release.
+
+```
+/plugin install rapid7-bulk-export --marketplace rapid7/rapid7-bulk-export-mcp
+```
+
+Then set your Rapid7 API key and region. Run `/plugin`, open the **Installed** tab, select `rapid7-bulk-export` and choose **Configure options**. The key is stored in your system's secure credential store. The region defaults to `us`. To set the key from your shell instead (to change the region too, use `'{"api_key":"%s","region":"eu"}'` with your region):
+
+```bash
+printf '{"api_key":"%s"}' "$RAPID7_API_KEY" | claude plugin configure rapid7-bulk-export@rapid7 --values-stdin
+```
+
+Run `/reload-plugins` afterwards. Use the same steps to change either value later.
+
+#### Or set it up by hand
+
+Install the MCP server:
 
 ```bash
 # Using uv
@@ -193,21 +213,7 @@ Or manually edit `~/.claude.json` (user scope) or `.mcp.json` (project scope):
 
 Use `--scope user` for cross-project access or `--scope project` for team sharing.
 
-#### Install the Agent Skill
-
-```bash
-# User-level (available in all projects)
-mkdir -p ~/.claude/skills/rapid7-bulk-export
-curl -sL https://raw.githubusercontent.com/rapid7/rapid7-bulk-export-mcp/main/skills/rapid7-bulk-export/SKILL.md \
-  -o ~/.claude/skills/rapid7-bulk-export/SKILL.md
-
-# Or project-level (only in current project)
-mkdir -p .claude/skills/rapid7-bulk-export
-curl -sL https://raw.githubusercontent.com/rapid7/rapid7-bulk-export-mcp/main/skills/rapid7-bulk-export/SKILL.md \
-  -o .claude/skills/rapid7-bulk-export/SKILL.md
-```
-
-Or use `npx skills` to install directly:
+Install the agent skill by copying `plugins/rapid7-bulk-export/skills/rapid7-bulk-export/` from this repository into `~/.claude/skills/` (all projects) or `.claude/skills/` (current project), or with `npx skills`:
 
 ```bash
 npx skills install https://github.com/rapid7/rapid7-bulk-export-mcp
@@ -263,12 +269,12 @@ Edit MCP settings in VS Code:
 ```bash
 # Project-level (recommended, stored in repository)
 mkdir -p .github/skills/rapid7-bulk-export
-curl -sL https://raw.githubusercontent.com/rapid7/rapid7-bulk-export-mcp/main/skills/rapid7-bulk-export/SKILL.md \
+curl -sL https://raw.githubusercontent.com/rapid7/rapid7-bulk-export-mcp/main/plugins/rapid7-bulk-export/skills/rapid7-bulk-export/SKILL.md \
   -o .github/skills/rapid7-bulk-export/SKILL.md
 
 # Or user-level (available across all projects)
 mkdir -p ~/.copilot/skills/rapid7-bulk-export
-curl -sL https://raw.githubusercontent.com/rapid7/rapid7-bulk-export-mcp/main/skills/rapid7-bulk-export/SKILL.md \
+curl -sL https://raw.githubusercontent.com/rapid7/rapid7-bulk-export-mcp/main/plugins/rapid7-bulk-export/skills/rapid7-bulk-export/SKILL.md \
   -o ~/.copilot/skills/rapid7-bulk-export/SKILL.md
 ```
 

@@ -21,4 +21,5 @@ icon*.png
 cortex.yaml
 manifest.json
 rapid7-bulk-export-mcp.mcpb
-skills/
+plugins/
+.claude-plugin/
